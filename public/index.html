@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vase-mode generator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>Vase-mode generator</h1><p>Spiral-vase models with 1, 2 or 4 fused walls, shown on the Bambu A1 mini's 180 mm plate. Pick a shape, or draw your own sections at several heights and let the model blend between them.</p></header>
+<div class="app">
+<aside id="ctl"><div class="g">Start from</div><select id="preset" aria-label="Preset"></select>
+ <div class="acts"><button class="btn" id="save">Save design</button><button class="btn" id="open">Open design</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+</aside>
+<main>
+ <div class="stage">
+  <div class="view"><canvas id="cv"></canvas><div class="vbtn"><button class="btn" id="reset">Reset view</button></div><div class="vtag">Drag to orbit · scroll or pinch to zoom</div></div>
+  <div class="side">
+   <h2>Layer at <span id="zl"></span></h2>
+   <div class="fig"><canvas id="s1"></canvas></div>
+   <div class="fig"><canvas id="s2"></canvas></div>
+   <div class="row"><label for="secZ">Layer-view height</label><output id="secZo"></output><input type="range" id="secZ" min="0" max="1" step="0.005" value="0.5"></div>
+   <p class="cap">Grey is the model; coloured bands are the predicted beads at your line width. The lower view zooms in where the slit sits.</p>
+  </div>
+ </div>
+ <div class="figs" id="figs"></div>
+ <section class="sk" id="sk" hidden>
+  <div class="skc"><canvas id="skcv" tabindex="0" aria-label="Section drawing board"></canvas></div>
+  <div>
+   <h2>Drawn sections</h2>
+   <div class="keys" id="keys"></div>
+   <div class="row"><label for="kH">This section's height</label><output id="kHo"></output><input type="range" id="kH" min="0" max="1" step="0.005"></div>
+   <div class="acts"><button class="btn" id="kAdd">Add section at layer height</button><button class="btn" id="kDel">Delete section</button></div>
+   <div class="seg" id="tool"><button type="button" data-v="edit">Edit points</button><button type="button" data-v="pen">Freehand</button></div>
+   <div class="acts" style="align-items:center"><button class="btn" id="pDel">Delete point</button><button class="btn" id="pCorner">Make sharp corner</button><span id="skmsg" class="cap" role="status"></span></div>
+   <div class="acts"><button class="btn" id="vOthers">Other sections</button><button class="btn" id="vBlend">Blend at layer height</button></div>
+   <fieldset class="stamp" id="stamp"><legend>Shape stamp</legend>
+    <div class="sg">
+     <label>Shape<select id="stK"><option value="circle">Circle / ellipse</option><option value="poly" selected>Polygon</option><option value="star">Star</option></select></label>
+     <label id="stNw"><span id="stNl">Sides</span><input type="number" id="stN" value="6" min="3" max="24" step="1"></label>
+     <label>Radius, mm<input type="number" id="stR" value="35" min="2" max="90" step="1"></label>
+     <label id="stRdw">Corner rounding, mm<input type="number" id="stRd" value="3" min="0" max="40" step="0.5"></label>
+     <label id="stIw" hidden>Inner radius, %<input type="number" id="stI" value="55" min="10" max="95" step="1"></label>
+     <label>Stretch (width ÷ depth)<input type="number" id="stS" value="1" min="0.2" max="5" step="0.05"></label>
+     <label>Rotation, °<input type="number" id="stA" value="0" min="-360" max="360" step="5"></label>
+    </div>
+    <div class="acts"><button class="btn main" id="stGo">Replace this section</button><button class="btn" id="stFill">Match current size</button></div>
+    <p class="cap">Hover or edit to preview (dashed). For 2 or 4 walls keep corner rounding at about 1.5 mm or more, or the inner wall folds at the corner.</p>
+   </fieldset>
+   <div class="acts"><select id="symN" aria-label="Symmetry fold count"></select><button class="btn" id="sym">Make symmetric</button></div>
+   <div class="acts"><button class="btn" id="smooth">Smooth curve</button><button class="btn" id="circ">Reset to circle</button><button class="btn" id="fitv">Fit board</button></div>
+   <div class="acts"><button class="btn" id="undo">Undo</button><button class="btn" id="redo">Redo</button></div>
+   <p class="cap">Drag a point to move it; click the curve to add one. Drag across empty space to box-select (Shift adds), then drag any selected point to move the group, or press Delete. Double-click deletes one point; C (or the button) toggles sharp corners, drawn as squares; arrow keys nudge 0.5 mm (Shift: 5 mm); Esc clears, Ctrl+A selects all. Freehand: draw one closed loop around the centre. The dashed curve is the blend at the layer-view height. Profile widths and twist still apply on top.</p>
+  </div>
+ </section>
+ <div class="two">
+  <div>
+   <h2>Checks</h2><ul class="warn" id="warn"></ul>
+   <div class="acts"><button class="btn main" id="dl">Download STL</button><button class="btn" id="cp">Copy slicer settings</button></div>
+   <div id="msg" role="status"></div>
+  </div>
+  <div>
+   <h2>Slicer settings</h2><pre id="set"></pre>
+  </div>
+ </div>
+</main>
+</div>
+<i id="probe" style="color:var(--line);display:none"></i><i id="probe2" style="color:var(--mute);display:none"></i>
+<script src="vendor/three.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

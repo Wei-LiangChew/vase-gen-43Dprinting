@@ -1,0 +1,88 @@
+/* VOICE everyday maker tool: precise, calm, a little workshop
+   IDEA a slicer's prepare screen: the part sits on the A1 mini's plate, the layer view shows the bead path
+   PICTURE the live 3D vase on the 180 mm plate; in Draw mode a drafting board for the sections beside it
+   COLOUR white / near-black ground, graphite viewport, filament colour as the one working colour
+   TYPE Sofia Sans Condensed 800 for titles and big figures, Instrument Sans for text
+   LAYOUT laptop: controls column left, viewport right, sections/figures under it; phone: title, viewport, controls */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121214);--ink:light-dark(#141416,#ececef);--mute:light-dark(#5d5e66,#a2a3ad);--line:light-dark(#e2e2e6,#2c2d33);--panel:light-dark(#f5f5f7,#1b1c20);--vp:#1d1e22;--fil:#ff4a1c;--warn:light-dark(#b3261e,#ff8a80);--ok:light-dark(#1d7a46,#7bd99f)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4vw,46px)}
+h2{font-size:22px;margin-bottom:8px}
+header{padding:20px max(3vw,16px) 12px;display:flex;flex-wrap:wrap;gap:6px 24px;align-items:baseline}
+header p{margin:0;color:var(--mute);max-width:62ch}
+.app{display:grid;grid-template-columns:340px minmax(0,1fr);border-top:1px solid var(--line)}
+aside{border-right:1px solid var(--line);padding:12px 16px 40px;background:var(--panel)}
+main{padding:0 0 40px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 300px;border-bottom:1px solid var(--line)}
+.view{position:relative;height:min(72vh,720px);min-height:420px;background:var(--vp)}
+.side{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-left:1px solid var(--line);background:var(--panel)}
+.side h2{margin:0}
+.side .fig{flex:1;min-height:170px;height:auto;background:var(--bg)}
+.side .row,.side .cap{margin:0}
+.view canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.vtag{position:absolute;left:14px;bottom:12px;color:#cfd0d6;font-size:13px;pointer-events:none}
+.vbtn{position:absolute;right:12px;top:12px;display:flex;gap:8px}
+.g{margin:14px 0 4px;font:700 18px "Sofia Sans Condensed",sans-serif;border-top:1px solid var(--line);padding-top:12px}
+.g:first-child{border-top:0;margin-top:0}
+.note{font-size:13px;color:var(--mute);margin:4px 0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 8px;margin:6px 0}
+.row label{font-size:14px;color:var(--mute)}
+.row output{font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row input[type=range]{grid-column:1/-1}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:var(--fil);margin-top:-8px;border:3px solid var(--bg);box-shadow:0 0 0 1px var(--fil)}
+input[type=range]::-moz-range-thumb{width:16px;height:16px;border-radius:50%;background:var(--fil);border:3px solid var(--bg)}
+input[type=range]:focus-visible{outline:2px solid var(--fil);outline-offset:2px}
+.seg{display:flex;gap:4px;margin:6px 0;flex-wrap:wrap}
+.seg button,.btn,select{font:500 14px "Instrument Sans",sans-serif;min-height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button{flex:1}
+.seg button[aria-pressed=true],.btn[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.main{background:var(--fil);border-color:var(--fil);color:#fff;font-weight:600}
+.btn:focus-visible,.seg button:focus-visible,select:focus-visible{outline:2px solid var(--fil);outline-offset:2px}
+.vbtn .btn{background:#2c2d33;color:#eee;border-color:#3a3b42}
+select{font-size:16px}
+aside select{width:100%}
+.sw{display:flex;gap:6px;margin:6px 0;flex-wrap:wrap}
+.sw button{width:32px;height:32px;border-radius:50%;border:2px solid var(--bg);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));border-bottom:1px solid var(--line)}
+.figs div{padding:12px 16px;border-right:1px solid var(--line)}
+.figs b{display:block;font:800 28px/1.1 "Sofia Sans Condensed",sans-serif;white-space:nowrap}
+.figs span{font-size:13px;color:var(--mute)}
+.sk{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;padding:20px max(3vw,16px) 4px;border-bottom:1px solid var(--line)}
+.sk[hidden]{display:none}
+.skc{position:relative;aspect-ratio:1;max-height:560px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#skcv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;color:var(--ink)}
+#skcv:focus-visible{outline:2px solid var(--fil);outline-offset:-2px}
+.keys{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.keys button{font:600 14px "Instrument Sans",sans-serif;min-height:40px;min-width:56px;border-radius:20px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
+.keys button[aria-pressed=true]{background:var(--fil);border-color:var(--fil);color:#fff}
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;padding:20px max(3vw,16px) 0}
+.secs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.fig{position:relative;height:240px;background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.cap{font-size:13px;color:var(--mute);margin:6px 0 0}
+ul.warn{list-style:none;padding:0;margin:0 0 14px}
+ul.warn li{padding:8px 0 8px 22px;border-bottom:1px solid var(--line);position:relative;font-size:15px}
+ul.warn li::before{content:"";position:absolute;left:4px;top:15px;width:9px;height:9px;border-radius:50%;background:var(--ok)}
+ul.warn li.bad::before{background:var(--warn)}
+ul.warn li.cau::before{background:#e8a317}
+pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;line-height:1.5;white-space:pre-wrap;margin:8px 0}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#msg{font-size:14px;color:var(--mute);min-height:1.5em}
+@media(max-width:1100px){.sk{grid-template-columns:minmax(0,1fr)}.skc{max-height:none;max-width:560px}.stage{grid-template-columns:minmax(0,1fr)}.side{border-left:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.side h2,.side .row,.side .cap{grid-column:1/-1}.side .fig{height:220px}}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}aside{order:2;border-right:0}main{order:1}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:520px){.side{grid-template-columns:minmax(0,1fr)}.view{height:56vh;min-height:320px}}
+.stamp{border:1px solid var(--line);border-radius:8px;padding:8px 12px 10px;margin:12px 0}
+.stamp legend{font:700 16px "Sofia Sans Condensed",sans-serif;padding:0 4px}
+.sg{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:8px}
+.sg label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--mute)}
+.sg label[hidden]{display:none}
+.sg input,.sg select{font:16px "Instrument Sans",sans-serif;min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.sg input:focus-visible,.sg select:focus-visible{outline:2px solid var(--fil);outline-offset:1px}
