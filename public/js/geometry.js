@@ -33,7 +33,11 @@ export function makeModel(P) {
   const baseZ = P.walls == 1 ? 0 : Math.max(P.lh, Math.round(P.base / P.lh) * P.lh);
   const M = RES[P.quality].M;
   // Slit position as a fraction of the outline at height z: fixed angle + linear twist + sinusoidal wander.
-  const slitU = z => { const t = z / P.height; return ((P.slitPos || 0) + (P.slitTwist || 0) * t + (P.slitWav || 0) * Math.sin(2 * Math.PI * (P.slitWavN || 1) * t)) / 360; };
+  const fuzzy = P.walls > 1 && P.slitMode === 'fuzzy';
+  // Fuzzy: a fresh pseudo-random slit position for every print layer, within ±spread/2 of the base angle.
+  const layerOf = z => Math.max(0, Math.floor((z - baseZ) / P.lh + 1e-9));
+  const fuzzU = i => { const r = Math.sin(i * 12.9898 + (P.slitSeed || 1) * 78.233) * 43758.5453; return ((P.slitPos || 0) + (r - Math.floor(r) - 0.5) * (P.fuzzSpan ?? 360)) / 360; };
+  const slitU = z => { if (fuzzy) return fuzzU(layerOf(z)); const t = z / P.height; return ((P.slitPos || 0) + (P.slitTwist || 0) * t + (P.slitWav || 0) * Math.sin(2 * Math.PI * (P.slitWavN || 1) * t)) / 360; };
 
   function geom(z) {
     const t = z / P.height, S = shaper.at(t), s = unit * prof(P, t) * (1 + P.ripA * Math.sin(2 * Math.PI * P.ripN * t));
@@ -96,7 +100,7 @@ export function makeModel(P) {
     const b = baseZ;
     let nz = Math.max(8, Math.ceil((H - b) / R.dz));
     // A moving slit drags every vertex of a row along the outline; add rows so each row slides < 1 mm (chord error ~0.04 mm on a 3 mm curve).
-    if (P.walls > 1 && (P.slitTwist || P.slitWav)) {
+    if (P.walls > 1 && !fuzzy && (P.slitTwist || P.slitWav)) {
       const Lp = plen(section(0).loop.slice(0, M)) + plen(section(H).loop.slice(0, M)); let rate = 0;
       for (let i = 0; i < 64; i++) { const z0 = b + (H - b) * i / 64, z1 = b + (H - b) * (i + 1) / 64; rate = Math.max(rate, Math.abs(slitU(z1) - slitU(z0)) / (z1 - z0)); }
       if (rate > 0) nz = Math.min(600, Math.max(nz, Math.ceil((H - b) * rate * Lp / 1.0)));
@@ -106,7 +110,25 @@ export function makeModel(P) {
     let po = null, pz = 0;
     const ohRow = z => { const o = outl(z); if (po) oh(po, o, M, z - pz, true); po = o; pz = z; };
     let prev, prevS, prevZ, first;
-    if (P.walls == 1) {
+    if (fuzzy) {
+      // One closed slab per print layer, each a prism of that layer's slit section. Slabs stop 1 µm short of
+      // each other so no faces coincide; the slicer slices each layer through the middle of its slab.
+      const e = 0.001, slab = (L, z0, z1) => {
+        const n = L.length, lo = add(L, z0), hi = add(L, z1); strip(lo, hi, n);
+        const jit = L.map((p, i) => new THREE.Vector2(p[0] + 1e-6 * Math.sin(i * 12.9898), p[1] + 1e-6 * Math.cos(i * 78.233)));
+        const tr = THREE.ShapeUtils.triangulateShape(jit, []); let s = 0;
+        for (const [x, y, z] of tr) { const A = jit[x], B = jit[y], C = jit[z]; s += (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x); }
+        if (tr.length !== n - 2) capErr++;
+        for (const [x, y, z] of tr) { if (s > 0) { capT.push(hi + x, hi + y, hi + z); capB.push(lo + x, lo + z, lo + y); } else { capT.push(hi + x, hi + z, hi + y); capB.push(lo + x, lo + y, lo + z); } }
+      };
+      slab(section(b / 2).loop.slice(0, M), 0, b - e); ohRow(0); ohRow(b);
+      const nL = Math.max(1, Math.round((H - b) / P.lh));
+      for (let i = 0; i < nL; i++) {
+        const z0 = b + i * P.lh, z1 = i === nL - 1 ? H : z0 + P.lh, S = section((z0 + z1) / 2);
+        slab(S.loop, z0 + e, z1 - e); flips += S.flips ? 1 : 0;
+        if (i % 4 === 3 || i === nL - 1) ohRow(z1);
+      }
+    } else if (P.walls == 1) {
       for (let j = 0; j <= nz; j++) {
         const z = H * j / nz, S = section(z), st = add(S.loop, z);
         if (j) strip(prev, st, M); else first = st;
@@ -145,5 +167,5 @@ export function makeModel(P) {
     return { g: (len * bead + baseV) * 1.24 / 1000, min: time / 60, slowLayers: minLen / v < 4, v };
   }
 
-  return { P, shaper, sketch: !!sketch, sp, Tb, wallT, baseZ, slitU, geom, section, build, estimate };
+  return { P, shaper, sketch: !!sketch, fuzzy, sp, Tb, wallT, baseZ, slitU, geom, section, build, estimate };
 }

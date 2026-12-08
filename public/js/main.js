@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const r1 = p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
 const lobes = (r, n, a, k = 30) => Array.from({ length: k }, (_, i) => { const t = 2 * Math.PI * i / k, rr = r * (1 + a * Math.cos(n * t)); return r1([rr * Math.cos(t), rr * Math.sin(t)]); });
 
-const DEF = { shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, bed: { id: 'a1mini', w: 180, d: 180, h: 180 }, slitPos: 0, slitTwist: 0, slitWav: 0, slitWavN: 2, base: 1, quality: 1, color: '#ff4a1c', sketch: null };
+const DEF = { shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, bed: { id: 'a1mini', w: 180, d: 180, h: 180 }, slitPos: 0, slitMode: 'fixed', fuzzSpan: 360, slitSeed: 1, slitTwist: 0, slitWav: 0, slitWavN: 2, base: 1, quality: 1, color: '#ff4a1c', sketch: null };
 const FLAT = { p0: 1, p1: 1, p2: 1, p3: 1, p4: 1 };
 const PRESETS = {
   'Petal vase, double wall': {},
@@ -42,10 +42,14 @@ const CTL = [
   { g: 'Walls' }, { id: 'walls', seg: [[1, '1 wall'], [2, '2 walls'], [4, '4 walls']] },
   { id: 'lw', l: 'Line width (slicer outer wall)', min: 0.3, max: 1, step: 0.01, f: mm(2) }, { id: 'lh', l: 'Layer height', min: 0.08, max: 0.32, step: 0.01, f: mm(2) },
   { id: 'slit', l: 'Slit width', min: 0.005, max: 0.2, step: 0.005, f: mm(3), show: p => p.walls > 1 },
-  { id: 'slitPos', l: 'Slit position at base (round the outline)', min: 0, max: 359, step: 0.5, f: v => v + '°', show: p => p.walls > 1 },
-  { id: 'slitTwist', l: 'Slit twist over height', min: -720, max: 720, step: 5, f: v => v + '°', show: p => p.walls > 1 },
-  { id: 'slitWav', l: 'Slit wander (swing either way)', min: 0, max: 90, step: 1, f: v => '±' + v + '°', show: p => p.walls > 1 },
-  { id: 'slitWavN', l: 'Wander cycles over height', min: 0.5, max: 12, step: 0.5, f: v => v + '×', show: p => p.walls > 1 && p.slitWav > 0 },
+  { id: 'slitPos', l: 'Slit position (round the outline)', min: 0, max: 359, step: 0.5, f: v => v + '°', show: p => p.walls > 1 },
+  { id: 'slitMode', seg: [['fixed', 'Steady slit'], ['fuzzy', 'Fuzzy slit']], show: p => p.walls > 1 },
+  { note: 'Fuzzy: the slit lands somewhere new on every layer, so no seam line forms. The STL is a stack of one-layer slices (large file; the 3D view uses Draft detail).', show: p => p.walls > 1 && p.slitMode === 'fuzzy' },
+  { id: 'fuzzSpan', l: 'Fuzzy spread (around the base angle)', min: 10, max: 360, step: 5, f: v => v + '°', show: p => p.walls > 1 && p.slitMode === 'fuzzy' },
+  { id: 'slitSeed', l: 'Shuffle (random seed)', min: 1, max: 99, step: 1, show: p => p.walls > 1 && p.slitMode === 'fuzzy' },
+  { id: 'slitTwist', l: 'Slit twist over height', min: -720, max: 720, step: 5, f: v => v + '°', show: p => p.walls > 1 && p.slitMode !== 'fuzzy' },
+  { id: 'slitWav', l: 'Slit wander (swing either way)', min: 0, max: 90, step: 1, f: v => '±' + v + '°', show: p => p.walls > 1 && p.slitMode !== 'fuzzy' },
+  { id: 'slitWavN', l: 'Wander cycles over height', min: 0.5, max: 12, step: 0.5, f: v => v + '×', show: p => p.walls > 1 && p.slitMode !== 'fuzzy' && p.slitWav > 0 },
   { id: 'base', l: 'Solid base thickness', min: 0.4, max: 4, step: 0.1, f: mm(1), show: p => p.walls > 1 },
   { g: 'Mesh & colour' }, { id: 'quality', seg: [[0, 'Draft'], [1, 'Normal'], [2, 'Fine']] }, { id: 'color', sw: COLORS }];
 
@@ -149,7 +153,8 @@ $('reset').onclick = () => { orb.az = 0.7; orb.el = 0.42; fit(); };
 function canvasCtx(c) { const r = c.getBoundingClientRect(), d = Math.min(2, devicePixelRatio); c.width = r.width * d; c.height = r.height * d; const x = c.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return [x, r.width, r.height]; }
 function drawSec() {
   const H = P.height, b = M.baseZ, z = Math.min(H, Math.max(b + 0.01, $('secZ').value * H));
-  $('zl').textContent = z.toFixed(1) + ' mm'; $('secZo').textContent = z.toFixed(1) + ' mm';
+  $('secZ').step = Math.min(0.01, P.lh / H); // one print layer per step
+  $('zl').textContent = `${z.toFixed(1)} mm · layer ${Math.floor(z / P.lh + 1e-6) + 1}`; $('secZo').textContent = z.toFixed(1) + ' mm';
   secPlane.position.y = z; const D = (cur.bx[1] - cur.bx[0]) * 1.15 + 10; secPlane.scale.set(D, D, 1); draw3();
   const matL = M.section(z).loop, pth = M.section(z, true).loop, ink = getComputedStyle(document.body).color, fill = getComputedStyle($('probe')).color;
   const paint = (c, tf, sc, label) => {
@@ -159,17 +164,30 @@ function drawSec() {
     x.globalAlpha = 0.85; x.strokeStyle = P.color; x.lineJoin = 'round'; x.lineWidth = Math.max(1, P.lw * sc(W, Hh)); poly(pth); x.stroke();
     x.globalAlpha = 1; x.strokeStyle = ink; x.lineWidth = 1; x.setLineDash([3, 3]); poly(pth); x.stroke(); x.setLineDash([]);
     x.fillStyle = ink; x.font = '13px "Instrument Sans",sans-serif'; x.fillText(label, 10, 20);
+    return [x, T];
   };
   let mx = 1e9, Mx = -1e9, my = 1e9, My = -1e9; for (const p of matL) { mx = Math.min(mx, p[0]); Mx = Math.max(Mx, p[0]); my = Math.min(my, p[1]); My = Math.max(My, p[1]); }
   const cx = (mx + Mx) / 2, cy = (my + My) / 2, sz = Math.max(Mx - mx, My - my), s1 = (W, Hh) => Math.min(W, Hh - 30) * 0.9 / sz;
-  paint($('s1'), (p, W, Hh) => [W / 2 + (p[0] - cx) * s1(W, Hh), Hh / 2 + 12 - (p[1] - cy) * s1(W, Hh)], s1, 'Whole layer');
-  const g = M.geom(z), u0 = P.walls > 1 ? M.slitU(z) : 0, t = M.wallT, c0 = g.at(u0, t / 2), o = g.at(u0, 0), nx = o[0] - c0[0], ny = o[1] - c0[1], nl = Math.hypot(nx, ny) || 1, ux = nx / nl, uy = ny / nl;
+  const g = M.geom(z), u0 = P.walls > 1 ? M.slitU(z) : 0;
+  const [x1, T1] = paint($('s1'), (p, W, Hh) => [W / 2 + (p[0] - cx) * s1(W, Hh), Hh / 2 + 12 - (p[1] - cy) * s1(W, Hh)], s1, 'Whole layer');
+  if (P.walls > 1) { // mark where this layer's slit is
+    const q = T1(g.at(u0, 0)), c = T1([cx, cy]), dx = q[0] - c[0], dy = q[1] - c[1], l = Math.hypot(dx, dy) || 1;
+    x1.strokeStyle = getComputedStyle(document.body).color; x1.lineWidth = 2; x1.beginPath(); x1.moveTo(q[0] + dx / l * 4, q[1] + dy / l * 4); x1.lineTo(q[0] + dx / l * 16, q[1] + dy / l * 16); x1.stroke();
+    x1.fillStyle = x1.strokeStyle; x1.textAlign = dx < 0 ? 'right' : 'left'; x1.fillText('slit', q[0] + dx / l * 20, q[1] + dy / l * 20 + 4); x1.textAlign = 'left';
+  }
+  const t = M.wallT, c0 = g.at(u0, t / 2), o = g.at(u0, 0), nx = o[0] - c0[0], ny = o[1] - c0[1], nl = Math.hypot(nx, ny) || 1, ux = nx / nl, uy = ny / nl;
   const win = Math.max(2.5, t * 3.5), s2 = (W, Hh) => Math.min(W, Hh) / win;
   paint($('s2'), (p, W, Hh) => { const dx = p[0] - c0[0], dy = p[1] - c0[1], a = dx * uy - dy * ux, r = dx * ux + dy * uy; return [W / 2 + a * s2(W, Hh), Hh / 2 - r * s2(W, Hh)]; }, s2, P.walls > 1 ? `At the slit, ${win.toFixed(1)} mm across, outside up` : `Wall close-up, ${win.toFixed(1)} mm across, outside up`);
 }
 $('secZ').oninput = () => { drawSec(); editor.refresh(); };
 
 // ---------- checks, figures, settings ----------
+// Triangle count of the STL the download will produce (fuzzy: one slab per layer, each 2n side + 2(n-2) cap tris).
+function exportTris() {
+  if (!M.fuzzy) return cur.tris;
+  const n = (P.walls == 4 ? 4 : 2) * RES[P.quality].M, nL = Math.round((P.height - M.baseZ) / P.lh);
+  return nL * (4 * n - 4) + 4 * RES[P.quality].M;
+}
 function report() {
   const m = cur, e = M.estimate(), W = m.bx[1] - m.bx[0], Dp = m.bx[3] - m.bx[2], bl = Math.round(M.baseZ / P.lh), list = [];
   const B = P.bed, bn = B.id === 'custom' ? 'your printer' : 'the ' + BEDS.find(b => b[0] === B.id)[1], vol = `${B.w} × ${B.d} × ${B.h} mm`;
@@ -180,7 +198,8 @@ function report() {
   list.push(oh > 55 ? ['bad', `Steepest outward lean is ${oh.toFixed(0)}° from vertical. Above about 50° a single spiral wall droops or fails.`] : oh > 42 ? ['cau', `Steepest outward lean is ${oh.toFixed(0)}°. Fine with good cooling; keep it under about 50°.`] : ['ok', `Steepest outward lean is ${Math.max(0, oh).toFixed(0)}°, comfortably printable.`]);
   if (M.sketch) { const bad = M.shaper.problems(); if (bad.length) list.push(['bad', `The outline crosses itself near ${[...new Set(bad.map(h => Math.round(h * 100) + '%'))].slice(0, 4).join(', ')} of the height. Untangle that section, or space sections further apart.`]); }
   if (m.flips) list.push(['bad', `On ${m.flips} layers the inner wall folds over itself at tight convex curves. Round those curves more, or use fewer walls.`]);
-  if (P.walls > 1 && (P.slitTwist || P.slitWav)) list.push(['ok', 'The slit moves between layers, so the mesh uses extra rows to follow it (bigger STL). The slicer handles a moving slit fine; check the preview shows two passes all the way up.']);
+  if (M.fuzzy) list.push(['ok', `Fuzzy slit: one slit per layer at a new spot each time (${Math.round((P.height - M.baseZ) / P.lh)} layers). In the slicer keep first layer height = layer height and variable layer height off. In Orca turn "Smooth spiral" off.`]);
+  else if (P.walls > 1 && (P.slitTwist || P.slitWav)) list.push(['ok', 'The slit moves between layers, so the mesh uses extra rows to follow it (bigger STL). The slicer handles a moving slit fine; check the preview shows two passes all the way up.']);
   if (m.capErr) list.push(['cau', 'A cap did not triangulate cleanly. Nudge the slit position or change mesh quality.']);
   if (P.walls > 1 && P.slit > 0.08) list.push(['cau', `A ${P.slit} mm slit is wide: the two beads either side may not touch, leaving a visible seam. 0.01 to 0.03 mm fuses best.`]);
   if (P.walls == 1 && P.lw < 0.55) list.push(['cau', `One ${P.lw} mm wall is fragile. A 0.4 mm nozzle can lay 0.6 to 0.8 mm lines in vase mode for a much stiffer part.`]);
@@ -189,7 +208,7 @@ function report() {
   if (P.walls > 1) list.push(['ok', `Walls are ${M.wallT.toFixed(2)} mm: ${P.walls} beads at ${M.sp.toFixed(3)} mm spacing${P.walls == 4 ? ', with a ' + P.slit + ' mm fold slit in the middle' : ''}.`]);
   $('warn').innerHTML = list.map(([k, t]) => `<li class="${k}">${t}</li>`).join('');
   const h = Math.floor(e.min / 60), mi = Math.round(e.min % 60);
-  const F = [[`${P.height} mm`, 'height'], [`${W.toFixed(0)} mm`, 'widest'], [`${M.wallT.toFixed(2)} mm`, `wall, ${P.walls} bead${P.walls > 1 ? 's' : ''}`], [`${Math.max(0, oh).toFixed(0)}°`, 'max lean'], [`${e.g.toFixed(0)} g`, 'PLA, about'], [h ? `${h} h ${mi} m` : `${mi} min`, 'print, rough'], [`${(m.tris / 1000).toFixed(0)}k`, 'triangles']];
+  const F = [[`${P.height} mm`, 'height'], [`${W.toFixed(0)} mm`, 'widest'], [`${M.wallT.toFixed(2)} mm`, `wall, ${P.walls} bead${P.walls > 1 ? 's' : ''}`], [`${Math.max(0, oh).toFixed(0)}°`, 'max lean'], [`${e.g.toFixed(0)} g`, 'PLA, about'], [h ? `${h} h ${mi} m` : `${mi} min`, 'print, rough'], [`${(exportTris() / 1000).toFixed(0)}k`, M.fuzzy ? 'triangles in STL' : 'triangles']];
   $('figs').innerHTML = F.map(([b, s]) => `<div><b>${b}</b><span>${s}</span></div>`).join('');
   const S = ['Bambu Studio / OrcaSlicer (PrusaSlicer names in brackets)', '',
     `Layer height: ${P.lh} mm (first layer too, so the base matches)`,
@@ -204,8 +223,15 @@ function report() {
 }
 
 // ---------- export, save/open ----------
-const fname = () => `vase-${P.shape}-${P.walls}w-${P.height}mm`;
-$('dl').onclick = () => { const full = makeModel(P).build(); download(stlBytes(full), fname() + '.stl', 'model/stl'); $('msg').textContent = `Saved ${fname()}.stl (${(full.tris / 1000).toFixed(0)}k triangles).`; };
+const fname = () => `vase-${P.shape}-${P.walls}w${P.walls > 1 && P.slitMode === 'fuzzy' ? '-fuzzy' : ''}-${P.height}mm`;
+$('dl').onclick = () => {
+  $('msg').textContent = 'Building the STL…'; $('dl').disabled = true;
+  setTimeout(() => { // let the message paint first: a fuzzy-slit build takes a few seconds
+    try { const full = makeModel(P).build(); download(stlBytes(full), fname() + '.stl', 'model/stl'); $('msg').textContent = `Saved ${fname()}.stl (${(full.tris / 1000).toFixed(0)}k triangles).`; }
+    catch (err) { $('msg').textContent = 'Could not build the STL: ' + err.message; }
+    $('dl').disabled = false;
+  }, 30);
+};
 $('cp').onclick = () => { navigator.clipboard.writeText($('set').textContent).then(() => { $('msg').textContent = 'Slicer settings copied.'; }, () => { const r = document.createRange(); r.selectNodeContents($('set')); getSelection().removeAllRanges(); getSelection().addRange(r); $('msg').textContent = 'Selected: press Ctrl+C to copy.'; }); };
 $('save').onclick = () => { download(JSON.stringify({ app: 'vase-gen', v: 2, params: P }, null, 1), fname() + '.json', 'application/json'); $('msg').textContent = 'Design saved as ' + fname() + '.json.'; };
 $('open').onclick = () => $('file').click();
@@ -220,7 +246,11 @@ $('file').onchange = async e => {
 let tmr = 0, liveTmr = 0;
 function rebuild(q) {
   const PP = q == null ? P : { ...P, quality: Math.min(P.quality, q) };
-  M = makeModel(PP); cur = M.build(); show(cur); report(); drawSec(); editor.refresh();
+  M = makeModel(PP);
+  // A fuzzy slit is a stack of one-layer slices (slow, huge). The 0.02 mm slit can't be seen in 3D anyway, so the
+  // 3D view shows the steady-slit model; the layer view and the download use the real fuzzy geometry.
+  cur = M.fuzzy ? makeModel({ ...PP, slitMode: 'fixed', slitTwist: 0, slitWav: 0 }).build() : M.build();
+  show(cur); report(); drawSec(); editor.refresh();
 }
 function changed() {
   syncUI(); try { localStorage.setItem('vasegen1', JSON.stringify(P)); } catch (e) { /* storage off */ }

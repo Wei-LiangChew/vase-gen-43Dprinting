@@ -47,6 +47,11 @@ Pick your printer (Bambu Lab, Prusa, Creality presets or a custom W × D × H bu
   Both slit faces use the normal at u0, so they stay parallel and 0.02 mm apart even on a tight corner (otherwise
   they crossed and earcut dropped a triangle). A moving slit drags each row's vertices along the outline, so rows are
   added until the slide is < 1 mm/row (≤ 600 rows); overhang is measured on a fixed outline grid, independent of the slit.
+- **Fuzzy slit:** a new pseudo-random slit position every print layer (seeded, within ±spread/2 of the base angle),
+  so no seam line forms. The wall can't be one swept surface any more, so the STL is a stack of closed one-layer
+  slabs (base disc + one prism per layer, each stopping 1 µm short of the next so no faces coincide). The slicer
+  slices each layer through a slab's middle. Large: about `layers × (4n − 4)` triangles. The 3D view shows the
+  steady-slit model instead (the slit is invisible at that scale); the layer view and download are the real thing.
 - **Cap triangulation:** earcut silently drops exactly collinear vertices (straight edges → T-junctions), so caps are
   triangulated on copies nudged by about 1e-6 mm, oriented once per cap, and checked for n−2 triangles.
 - Checks: overhang (outward lean between rows), inner-offset fold-over ("flips") at tight convex curves, self-crossing

@@ -7,7 +7,7 @@ const { makeModel } = await import('../public/js/geometry.js');
 const { stlBytes } = await import('../public/js/export.js');
 const { circlePts, stamp } = await import('../public/js/sketch.js');
 
-const BASE = { slitTwist: 0, slitWav: 0, slitWavN: 2, shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, slitPos: 0, base: 1, quality: 0 };
+const BASE = { slitMode: 'fixed', fuzzSpan: 360, slitSeed: 1, slitTwist: 0, slitWav: 0, slitWavN: 2, shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, slitPos: 0, base: 1, quality: 0 };
 const lobes = (r, n, a, k = 30) => Array.from({ length: k }, (_, i) => { const t = 2 * Math.PI * i / k, rr = r * (1 + a * Math.cos(n * t)); return [rr * Math.cos(t), rr * Math.sin(t)]; });
 const SK = { smooth: true, keys: [{ h: 0, pts: circlePts(30, 16) }, { h: 0.45, pts: circlePts(42, 16) }, { h: 1, pts: lobes(36, 5, 0.18) }] };
 const SQ = { smooth: false, keys: [{ h: 0, pts: [[-30, -30], [30, -30], [30, 30], [-30, 30]] }, { h: 1, pts: circlePts(32, 12) }] };
@@ -16,7 +16,7 @@ const L = { smooth: true, keys: [{ h: 0, pts: [[-30, -20], [30, -20], [30, 0], [
 const HEX = { smooth: true, keys: [{ h: 0, pts: stamp({ kind: 'poly', n: 6, R: 35, round: 3, inner: 0.5, stretch: 1, rot: 0 }) }, { h: 1, pts: stamp({ kind: 'poly', n: 6, R: 35, round: 3, inner: 0.5, stretch: 1, rot: 30 }) }] };
 const STAR = { smooth: true, keys: [{ h: 0, pts: stamp({ kind: 'circle', n: 0, R: 30, round: 0, inner: 0.5, stretch: 1.3, rot: 0 }) }, { h: 1, pts: stamp({ kind: 'star', n: 5, R: 40, round: 2, inner: 0.6, stretch: 1, rot: 0 }) }] };
 const SHARP = { smooth: true, keys: [{ h: 0, pts: stamp({ kind: 'poly', n: 4, R: 35, round: 0, inner: 0.5, stretch: 1, rot: 45 }) }] };
-const cases = [{ walls: 2, slitTwist: 360 }, { walls: 4, slitTwist: -180, slitWav: 40, slitWavN: 3 }, { shape: 'sketch', sketch: HEX, walls: 2, slitTwist: 90, slitWav: 20 }, { shape: 'sketch', sketch: HEX, walls: 2, twist: 0 }, { shape: 'sketch', sketch: HEX, walls: 4, twist: 0 }, { shape: 'sketch', sketch: STAR, walls: 2, twist: 0 }, { shape: 'sketch', sketch: STAR, walls: 1, twist: 20 }, { shape: 'sketch', sketch: SHARP, walls: 1, twist: 0 }, { shape: 'sketch', sketch: SHARP, walls: 2, twist: 0 },{}, { walls: 1 }, { walls: 4 }, { shape: 'poly', sides: 8, walls: 4, slitPos: 22.5 }, { shape: 'circle', walls: 2, twist: 0 },
+const cases = [{ walls: 2, slitMode: 'fuzzy', height: 40 }, { walls: 4, slitMode: 'fuzzy', fuzzSpan: 90, height: 30 }, { shape: 'sketch', sketch: HEX, walls: 2, slitMode: 'fuzzy', height: 30 }, { walls: 2, slitTwist: 360 }, { walls: 4, slitTwist: -180, slitWav: 40, slitWavN: 3 }, { shape: 'sketch', sketch: HEX, walls: 2, slitTwist: 90, slitWav: 20 }, { shape: 'sketch', sketch: HEX, walls: 2, twist: 0 }, { shape: 'sketch', sketch: HEX, walls: 4, twist: 0 }, { shape: 'sketch', sketch: STAR, walls: 2, twist: 0 }, { shape: 'sketch', sketch: STAR, walls: 1, twist: 20 }, { shape: 'sketch', sketch: SHARP, walls: 1, twist: 0 }, { shape: 'sketch', sketch: SHARP, walls: 2, twist: 0 },{}, { walls: 1 }, { walls: 4 }, { shape: 'poly', sides: 8, walls: 4, slitPos: 22.5 }, { shape: 'circle', walls: 2, twist: 0 },
   { shape: 'sketch', sketch: SK, walls: 1 }, { shape: 'sketch', sketch: SK, walls: 2 }, { shape: 'sketch', sketch: SK, walls: 4, twist: 36 },
   { shape: 'sketch', sketch: SQ, walls: 2 }, { shape: 'sketch', sketch: L, walls: 1, twist: 0 }, { shape: 'sketch', sketch: L, walls: 2, twist: 30 }];
 let fail = 0;
@@ -32,6 +32,6 @@ for (const c of cases) {
   let bad = 0; for (const [d, cnt] of E) { const [a, b] = d.split('>'); if (cnt !== 1 || !E.has(b + '>' + a)) bad++; }
   const ok = bad === 0 && vol > 0 && mesh.capErr === 0;
   if (!ok) fail++;
-  console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify({ shape: P.shape, walls: P.walls, twist: P.twist, slit: [P.slitTwist, P.slitWav] }), `tris=${n} badEdges=${bad} vol=${vol.toFixed(0)}mm3 capErr=${mesh.capErr} flips=${mesh.flips} overhang=${mesh.maxOH.toFixed(0)}°` + (m.sketch ? ` selfX=${m.shaper.problems().length}` : ''));
+  console.log(ok ? 'ok  ' : 'FAIL', JSON.stringify({ shape: P.shape, walls: P.walls, twist: P.twist, slit: P.slitMode === 'fuzzy' ? 'fuzzy' : [P.slitTwist, P.slitWav] }), `tris=${n} badEdges=${bad} vol=${vol.toFixed(0)}mm3 capErr=${mesh.capErr} flips=${mesh.flips} overhang=${mesh.maxOH.toFixed(0)}°` + (m.sketch ? ` selfX=${m.shaper.problems().length}` : ''));
 }
 process.exit(fail ? 1 : 0);
