@@ -170,3 +170,17 @@ export function stampToCad({ kind, n, R, round, inner, stretch, rot, cx = 0, cy 
   const segs = kind === 'star' ? [{ t: 'polar', r: r(R * inner), a: r(rot + st / 2) }, { t: 'polar', r: R, a: r(rot + st) }] : [{ t: 'polar', r: R, a: r(rot + st) }];
   return { ...base, x0, y0, h0: 0, fillet: round, n, segs };
 }
+// Scale a whole CAD section by k and rotate it by da (radians) about point pc. Numbers stay editable.
+export function transformCad(cad, pc, k, da) {
+  const r = v => Math.round(v * 1000) / 1000, c = Math.cos(da), s = Math.sin(da);
+  const T = (x, y) => { const X = (num(x) - pc[0]) * k, Y = (num(y) - pc[1]) * k; return [r(pc[0] + X * c - Y * s), r(pc[1] + X * s + Y * c)]; };
+  [cad.x0, cad.y0] = T(cad.x0, cad.y0); [cad.cx, cad.cy] = T(cad.cx, cad.cy);
+  cad.h0 = r(num(cad.h0) + da / D); cad.fillet = r(num(cad.fillet) * k);
+  if (cad.mirror) cad.mirror.axis = r(num(cad.mirror.axis) + da / D);
+  for (const g of cad.segs || []) {
+    if (g.t === 'line') g.len = r(num(g.len) * k);
+    else if (g.t === 'arc') g.r = r(num(g.r) * k);
+    else if (g.t === 'to') [g.x, g.y] = T(g.x, g.y);
+    else if (g.t === 'polar') { g.r = r(num(g.r) * k); g.a = r(num(g.a) + da / D); }
+  }
+}

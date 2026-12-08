@@ -1,6 +1,6 @@
 // Section editor: draw/edit closed cross-sections at several heights (P.sketch.keys).
 import { ctrlCurve, circlePts, symmetrize, ccw, resample, plen, stamp } from './sketch.js';
-import { compileCad, cadEnd, tangentArc, moveCad, stampToCad, SEG_FIELDS, SEG_NAMES, SEG_DEFAULT, CAD_TEMPLATES } from './cad.js';
+import { compileCad, cadEnd, tangentArc, moveCad, stampToCad, transformCad, SEG_FIELDS, SEG_NAMES, SEG_DEFAULT, CAD_TEMPLATES } from './cad.js';
 
 const $ = id => document.getElementById(id);
 const r1 = p => (p[2] ? [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, 1] : [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
@@ -68,6 +68,7 @@ export function initEditor(api) {
       x.globalAlpha = 1; x.strokeStyle = fil; x.lineWidth = 1; x.setLineDash([4, 3]); x.strokeRect(Math.min(ax, ex), Math.min(ay, ey), Math.abs(ex - ax), Math.abs(ey - ay)); x.setLineDash([]);
     }
     if (stroke) { x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); stroke.forEach((p, i) => { const q = toS(p); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }); x.stroke(); }
+    drawGizmo(x, ink, fil);
     x.fillStyle = ink; x.font = '13px "Instrument Sans",sans-serif';
     x.fillText(`Section at ${Math.round(K.h * 100)}% height · grid 10 mm · dashed = ${api.bed().w} × ${api.bed().d} mm plate`, 10, H - 10);
   }
@@ -138,25 +139,42 @@ export function initEditor(api) {
     for (const q of cadOut(key()).unit) if (!q.copy) out.push({ row: q.src, p: q.b, q });
     return out;
   }
+  // Row s now starts at `from` with incoming heading hprev: re-aim it so it still ends at E. Returns its new end heading.
+  function refit(s, from, hprev, E) {
+    if (s.t === 'line') { const L = Math.hypot(E[0] - from[0], E[1] - from[1]), a = Math.atan2(E[1] - from[1], E[0] - from[0]); s.len = r3(L); s.turn = r3(nrm(a - hprev) / RAD); return a; }
+    if (s.t === 'arc') { const h = hprev + (+s.turn || 0) * RAD, t = tangentArc(from, h, E); if (!t) return null; s.r = r3(t.r); s.sweep = r3(t.sweep); return h + t.sweep * RAD; }
+    return Math.atan2(E[1] - from[1], E[0] - from[0]); // To point / Polar point: absolute, only the direction changes
+  }
+  // After row j changed its end heading from oldH to newH, turn row j+1 so its own direction is unchanged.
+  function keepDir(c, j, oldH, newH) { const nx = c.segs[j + 1]; if (nx && 'turn' in nx) nx.turn = r3(nrm((+nx.turn || 0) * RAD - (newH - oldH)) / RAD); }
+  // Drag a vertex: only the two rows that meet there change; every other point stays where it was.
   function cadDragTo(w, free) {
     const D0 = cadDrag, c = key().cad, o = JSON.parse(D0.orig);
-    c.x0 = o.x0; c.y0 = o.y0; c.cx = o.cx; c.cy = o.cy; c.segs = o.segs;
+    c.x0 = o.x0; c.y0 = o.y0; c.cx = o.cx; c.cy = o.cy; c.h0 = o.h0; c.segs = o.segs;
     if (D0.body) { let dx = w[0] - D0.start[0], dy = w[1] - D0.start[1]; if (!free) { dx = half(dx); dy = half(dy); } moveCad(c, dx, dy); return; }
-    if (D0.row < 0) { const q = free ? w.map(r3) : w.map(half); c.x0 = q[0]; c.y0 = q[1]; return; }
-    const pr = D0.q, s = c.segs[D0.row]; let hout = pr.hout;
-    if (s.t === 'line') { const { L, a } = lineTo(pr.a, w, free); s.len = r3(L); s.turn = r3(nrm(a - pr.hin) / RAD); hout = a; }
-    else if (s.t === 'arc') { const h = pr.hin + (+s.turn || 0) * RAD, t = tangentArc(pr.a, h, free ? w : w.map(half)); if (!t) return; s.r = r3(free ? t.r : Math.max(0.5, half(t.r))); s.sweep = r3(free ? t.sweep : Math.round(t.sweep)); hout = h + s.sweep * RAD; }
-    else if (s.t === 'to') { const q = free ? w : w.map(half); s.x = r3(q[0]); s.y = r3(q[1]); hout = Math.atan2(q[1] - pr.a[1], q[0] - pr.a[0]); }
-    else if (s.t === 'polar') { const q = free ? w : w.map(half); s.r = r3(Math.hypot(q[0], q[1])); s.a = r3(Math.atan2(q[1], q[0]) / RAD); hout = Math.atan2(q[1] - pr.a[1], q[0] - pr.a[0]); }
-    // Keep the rest of the path's direction: the next row turns back by however much this one's end direction changed.
-    const nx = c.segs[D0.row + 1];
-    if (nx && 'turn' in nx) nx.turn = r3(nrm((+nx.turn || 0) * RAD - (hout - pr.hout)) / RAD);
+    const q = free ? w.map(r3) : w.map(half), P = D0.prims, nextRow = D0.row + 1, nx = c.segs[nextRow], np = P[nextRow];
+    let hout;
+    if (D0.row < 0) { c.x0 = q[0]; c.y0 = q[1]; hout = (+c.h0 || 0) * RAD; }
+    else {
+      const pr = P[D0.row], s = c.segs[D0.row];
+      if (s.t === 'line') { const a = Math.atan2(q[1] - pr.a[1], q[0] - pr.a[0]); s.len = r3(Math.hypot(q[0] - pr.a[0], q[1] - pr.a[1])); s.turn = r3(nrm(a - pr.hin) / RAD); hout = a; }
+      else if (s.t === 'arc') { const h = pr.hin + (+s.turn || 0) * RAD, t = tangentArc(pr.a, h, q); if (!t) return; s.r = r3(t.r); s.sweep = r3(t.sweep); hout = h + t.sweep * RAD; }
+      else if (s.t === 'to') { s.x = q[0]; s.y = q[1]; hout = Math.atan2(q[1] - pr.a[1], q[0] - pr.a[0]); }
+      else if (s.t === 'polar') { const X = q[0] - (+c.cx || 0), Y = q[1] - (+c.cy || 0); s.r = r3(Math.hypot(X, Y)); s.a = r3(Math.atan2(Y, X) / RAD); hout = Math.atan2(q[1] - pr.a[1], q[0] - pr.a[0]); }
+      else return;
+    }
+    // The vertex is where the next row starts: re-aim the next row at its old end point, then keep the row after it on course.
+    if (!nx || !np || nx.t === 'rep') return;
+    const from = cadEnd({ ...c, segs: c.segs.slice(0, nextRow) }).p, h2 = refit(nx, from, hout, np.b);
+    if (h2 == null) return;
+    keepDir(c, nextRow, np.hout, h2);
   }
   function cadPointerDown(e, sx, sy) {
     const w = toW(sx, sy), c = key().cad;
     if (cadTool === 'select') {
       let best = null, bd = 10; for (const hd of cadHandles()) { const q = toS(hd.p), d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; best = hd; } }
-      if (best) { cadDrag = { row: best.row, q: best.q, orig: JSON.stringify(c), moved: false }; if (best.row >= 0) cadSel = best.row; refresh(); return; }
+      if (!best) { const g = hitGizmo(sx, sy); if (g) { startGizmo(g, w, sx, sy); return; } }
+      if (best) { const prims = []; for (const q of cadOut(key()).unit) if (!q.copy && !prims[q.src]) prims[q.src] = q; cadDrag = { row: best.row, prims, orig: JSON.stringify(c), moved: false }; if (best.row >= 0) cadSel = best.row; refresh(); return; }
       cadSel = cadHit(sx, sy);
       if (cadSel < 0 && inside(w, key().pts)) cadDrag = { body: true, start: w, orig: JSON.stringify(c), moved: false };
       refresh(); scrollRow(); return;
@@ -218,7 +236,10 @@ export function initEditor(api) {
     document.querySelectorAll('#ktype button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'cad') === cad));
     document.querySelectorAll('#cadTool button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === cadTool));
     $('cadHint').textContent = !cad ? '' : cadNeedStart ? 'Click the board to place the start point, then click (or drag) to each next point.' : cadTool === 'line' ? 'Click or drag to the next point. Snaps to 0.5 mm and 15°; hold Shift to place freely. Click the start point, or press Enter, to finish.' : cadTool === 'arc' ? 'Click where the arc should end: it leaves tangent to the path. Enter to finish.' : 'Drag a square to move that point; click a line or label to edit its numbers below.';
-    $('ptsTools').hidden = cad; $('ptsHelp').hidden = cad; $('cadBox').hidden = !cad;
+    $('ptsTools').hidden = cad;
+    const L = linked(); if (L && !$('stamp').contains(document.activeElement)) setStampUI(key().stamp);
+    $('stGo').hidden = L; $('stLink').textContent = L ? 'This section follows the stamp: change any field and it updates. Moving the section updates the centre. Editing its points by hand unlinks it.' : key().cad ? '' : 'Hover or edit to preview (dashed), then Stamp this section. A stamped section stays linked to these settings.';
+    $('stamp').classList.toggle('on', L); $('ptsHelp').hidden = cad; $('cadBox').hidden = !cad;
     renderCad();
   }
   function refresh() { if (api.P().shape !== 'sketch') return; renderKeys(); draw(); }
@@ -227,6 +248,51 @@ export function initEditor(api) {
   const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const hitPt = (sx, sy) => { let best = -1, bd = 14; key().pts.forEach((p, i) => { const q = toS(p), d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; best = i; } }); return best; };
   const segDist = (p, a, b) => { const ex = b[0] - a[0], ey = b[1] - a[1], l = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / l)); return Math.hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey); };
+  // ---- resize / rotate handles round the whole section ----
+  let gz = null;
+  const gzOn = () => { const K = key(); return K && (K.cad ? cadTool === 'select' : tool === 'edit'); };
+  function gizmo() {
+    const K = key(), cur = ctrlCurve(K.pts, sk().smooth); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of cur) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const pivot = K.stamp && !K.cad ? [K.stamp.cx || 0, K.stamp.cy || 0] : [(x0 + x1) / 2, (y0 + y1) / 2];
+    // Keep every handle on the board even when the section fills it (rotate handle drops inside the box if needed).
+    const a = toS([x0, y1]), b = toS([x1, y0]), pad = 14, L = Math.max(10, a[0] - pad), R = Math.min(W - 10, b[0] + pad), T = Math.max(10, a[1] - pad), B = Math.min(H - 28, b[1] + pad);
+    return { pivot, L, R, T, B, corners: [[L, T], [R, T], [R, B], [L, B]], rot: [(L + R) / 2, T - 26 >= 10 ? T - 26 : T + 26] };
+  }
+  function hitGizmo(sx, sy) {
+    if (!gzOn()) return null; const G = gizmo();
+    if (Math.hypot(sx - G.rot[0], sy - G.rot[1]) < 11) return 'rot';
+    const i = G.corners.findIndex(c => Math.hypot(sx - c[0], sy - c[1]) < 10); return i >= 0 ? 'scale' + i : null;
+  }
+  function drawGizmo(x, ink, fil) {
+    if (!gzOn()) return; const G = gizmo(), bg = getComputedStyle(document.body).backgroundColor;
+    x.strokeStyle = ink; x.globalAlpha = 0.5; x.lineWidth = 1; x.setLineDash([4, 4]); x.strokeRect(G.L, G.T, G.R - G.L, G.B - G.T); x.setLineDash([]);
+    x.beginPath(); x.moveTo(G.rot[0], G.T); x.lineTo(G.rot[0], G.rot[1] + (G.rot[1] < G.T ? 7 : -7)); x.stroke(); x.globalAlpha = 1;
+    for (const c of G.corners) { x.beginPath(); x.rect(c[0] - 5, c[1] - 5, 10, 10); x.fillStyle = bg; x.fill(); x.lineWidth = 1.5; x.strokeStyle = ink; x.stroke(); }
+    x.beginPath(); x.arc(G.rot[0], G.rot[1], 7, 0, 7); x.fillStyle = gz && gz.kind === 'rot' ? fil : bg; x.fill(); x.lineWidth = 1.5; x.strokeStyle = gz && gz.kind === 'rot' ? fil : ink; x.stroke();
+    x.beginPath(); x.arc(G.rot[0], G.rot[1], 3.5, -2.4, 1.2); x.stroke();
+    if (gz && gz.txt) { const q = toS(gz.pivot); x.strokeStyle = fil; x.beginPath(); x.moveTo(q[0] - 6, q[1]); x.lineTo(q[0] + 6, q[1]); x.moveTo(q[0], q[1] - 6); x.lineTo(q[0], q[1] + 6); x.stroke(); pill(x, gz.txt, gz.at[0] + 14, gz.at[1] - 14, fil, '#fff'); }
+  }
+  function startGizmo(kind, w, sx, sy) { const K = key(); gz = { kind, pivot: gizmo().pivot, w0: w, orig: JSON.stringify({ pts: K.pts, cad: K.cad, stamp: K.stamp }), moved: false, at: [sx, sy] }; }
+  function moveGizmo(e, sx, sy) {
+    const K = key(), w = toW(sx, sy), o = JSON.parse(gz.orig), pv = gz.pivot, free = e.shiftKey;
+    if (!gz.moved) { snap(); gz.moved = true; }
+    let k = 1, da = 0;
+    if (gz.kind === 'rot') {
+      da = Math.atan2(w[1] - pv[1], w[0] - pv[0]) - Math.atan2(gz.w0[1] - pv[1], gz.w0[0] - pv[0]); da = nrm(da);
+      if (!free) da = Math.round(da / (15 * RAD)) * 15 * RAD; gz.txt = `${da >= 0 ? '+' : ''}${Math.round(da / RAD * 10) / 10}°`;
+    } else {
+      const d0 = Math.hypot(gz.w0[0] - pv[0], gz.w0[1] - pv[1]) || 1; k = Math.max(0.05, Math.hypot(w[0] - pv[0], w[1] - pv[1]) / d0);
+      if (!free) k = Math.max(0.05, Math.round(k * 20) / 20); gz.txt = `×${+k.toFixed(3)}`;
+    }
+    gz.at = [sx, sy];
+    K.pts = o.pts; if (o.cad) K.cad = o.cad; if (o.stamp) K.stamp = o.stamp;
+    if (K.cad) { transformCad(K.cad, pv, k, da); syncCad(K); cadSig = ''; }
+    else if (K.stamp) { K.stamp.R = r3(K.stamp.R * k); K.stamp.round = r3(K.stamp.round * k); K.stamp.rot = r3(nrm((K.stamp.rot * RAD) + da) / RAD); applyStamp(K); }
+    else { const c = Math.cos(da), s = Math.sin(da); K.pts = K.pts.map(p => { const X = (p[0] - pv[0]) * k, Y = (p[1] - pv[1]) * k; const q = [r3(pv[0] + X * c - Y * s), r3(pv[1] + X * s + Y * c)]; return p[2] ? [...q, 1] : q; }); }
+    api.changed(true);
+  }
+  function endGizmo() { const m = gz.moved; gz = null; if (m) api.changed(false); else draw(); }
   const inside = (w, P) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > w[1]) !== (P[j][1] > w[1]) && w[0] < P[j][0] + (P[i][0] - P[j][0]) * (w[1] - P[j][1]) / (P[i][1] - P[j][1])) c = !c; return c; };
   function cadHit(sx, sy) {
     for (const l of cadLabels) if (sx >= l.x0 && sx <= l.x1 && sy >= l.y0 && sy <= l.y1) return l.row;
@@ -248,8 +314,8 @@ export function initEditor(api) {
   cv.addEventListener('pointerdown', e => {
     const [sx, sy] = pos(e); cv.setPointerCapture(e.pointerId); cv.focus();
     if (isCad()) { cadPointerDown(e, sx, sy); return; }
+    { const g = hitGizmo(sx, sy); if (g && hitPt(sx, sy) < 0) { startGizmo(g, toW(sx, sy), sx, sy); return; } }
     if (tool === 'pen') { stroke = [toW(sx, sy)]; draw(); return; }
-    if (tool === 'move') { drag = { start: toW(sx, sy), orig: new Map(key().pts.map((p, j) => [j, [...p]])), moved: false, whole: true }; return; }
     const i = hitPt(sx, sy);
     if (i >= 0) {
       // Clicking a point: shift toggles it; otherwise keep the group if it's in it, else select just it. Then drag the group.
@@ -260,14 +326,18 @@ export function initEditor(api) {
     }
     const s = nearCurve(sx, sy);
     if (s >= 0 && !e.shiftKey) {
-      snap(); key().pts.splice(s + 1, 0, r1(toW(sx, sy))); selS = new Set([s + 1]);
+      snap(); delete key().stamp; key().pts.splice(s + 1, 0, r1(toW(sx, sy))); selS = new Set([s + 1]);
       drag = { start: toW(sx, sy), orig: new Map([[s + 1, [...key().pts[s + 1]]]]), moved: true, snapped: true }; api.changed(true); refresh(); return;
     }
-    // Empty space: start a selection box (shift adds to the current selection).
+    // Inside the shape: drag the whole section (it keeps any stamp link; the stamp centre follows).
+    if (!e.shiftKey && inside(toW(sx, sy), ctrlCurve(key().pts, sk().smooth))) { drag = { start: toW(sx, sy), orig: new Map(key().pts.map((p, j) => [j, [...p]])), moved: false, whole: true, st0: key().stamp && { ...key().stamp } }; return; }
+    // Outside it (or with Shift): start a selection box (shift adds to the current selection).
     box = { a: [sx, sy], b: [sx, sy], add: e.shiftKey, base: new Set(selS) }; draw();
   });
   cv.addEventListener('pointermove', e => {
     const [sx, sy] = pos(e);
+    if (gz) { moveGizmo(e, sx, sy); return; }
+    { const g = !drag && !cadDrag && hitGizmo(sx, sy); if (g) { cv.style.cursor = g === 'rot' ? 'grab' : g === 'scale0' || g === 'scale2' ? 'nwse-resize' : 'nesw-resize'; if (isCad()) { cadHover = null; draw(); } return; } }
     if (isCad()) { cadPointerMove(e, sx, sy); return; }
     if (stroke) { const w = toW(sx, sy), l = stroke[stroke.length - 1]; if (Math.hypot(w[0] - l[0], w[1] - l[1]) > 0.5) { stroke.push(w); draw(); } return; }
     if (box) {
@@ -276,20 +346,21 @@ export function initEditor(api) {
       key().pts.forEach((p, i) => { const q = toS(p); if (q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1) selS.add(i); });
       draw(); return;
     }
-    if (!drag && tool === 'move') { cv.style.cursor = 'move'; return; }
-    if (!drag) { cv.style.cursor = hitPt(sx, sy) >= 0 ? 'grab' : nearCurve(sx, sy) >= 0 ? 'copy' : 'crosshair'; return; }
+    if (!drag) { cv.style.cursor = hitPt(sx, sy) >= 0 ? 'grab' : nearCurve(sx, sy) >= 0 ? 'copy' : tool === 'edit' && !e.shiftKey && inside(toW(sx, sy), ctrlCurve(key().pts, sk().smooth)) ? 'move' : 'crosshair'; return; }
     const w = toW(sx, sy), dx = w[0] - drag.start[0], dy = w[1] - drag.start[1];
     if (!drag.moved && Math.hypot(dx, dy) * sc < 2) return;
-    if (!drag.snapped) { snap(); drag.snapped = true; }
+    if (!drag.snapped) { snap(); drag.snapped = true; if (!drag.whole) delete key().stamp; }
     const mx = drag.whole && !e.shiftKey ? Math.round(dx * 2) / 2 : dx, my = drag.whole && !e.shiftKey ? Math.round(dy * 2) / 2 : dy;
+    if (drag.st0 && key().stamp) { key().stamp.cx = r3((drag.st0.cx || 0) + mx); key().stamp.cy = r3((drag.st0.cy || 0) + my); }
     for (const [j, o] of drag.orig) key().pts[j] = drag.whole ? [Math.round((o[0] + mx) * 1000) / 1000, Math.round((o[1] + my) * 1000) / 1000, ...(o[2] ? [1] : [])] : r1([o[0] + dx, o[1] + dy, o[2]]);
     drag.moved = true; api.changed(true); draw();
   });
   const end = e => {
+    if (gz) { endGizmo(); return; }
     if (isCad()) { const [sx, sy] = pos(e); cadPointerUp(e, sx, sy); return; }
     if (stroke) {
       const s = stroke; stroke = null;
-      if (s.length > 6 && plen(s) > 15) { snap(); const n = Math.max(8, Math.min(32, Math.round(plen(s) / 10))); key().pts = ccw(resample(s, n)).map(r1); delete key().cad; clearSel(); api.changed(false); }
+      if (s.length > 6 && plen(s) > 15) { snap(); const n = Math.max(8, Math.min(32, Math.round(plen(s) / 10))); key().pts = ccw(resample(s, n)).map(r1); delete key().cad; delete key().stamp; clearSel(); api.changed(false); }
       draw(); return;
     }
     if (box) { const tiny = Math.hypot(box.b[0] - box.a[0], box.b[1] - box.a[1]) < 3; if (tiny && !box.add) clearSel(); box = null; refresh(); return; }
@@ -302,7 +373,7 @@ export function initEditor(api) {
   const delSel = () => {
     const K = key(); if (!selS.size || K.cad) return;
     if (K.pts.length - selS.size < 3) { api.msg('A section needs at least 3 points: leave 3 or more unselected.'); return; }
-    snap(); K.pts = K.pts.filter((_, i) => !selS.has(i)); clearSel(); api.changed(false);
+    snap(); delete K.stamp; K.pts = K.pts.filter((_, i) => !selS.has(i)); clearSel(); api.changed(false);
   };
   cv.addEventListener('dblclick', e => { const [sx, sy] = pos(e), i = hitPt(sx, sy); if (i >= 0) { selS = new Set([i]); delSel(); } });
   cv.addEventListener('keydown', e => {
@@ -318,7 +389,7 @@ export function initEditor(api) {
     else if ((e.ctrlKey || e.metaKey) && e.key === 'a') { e.preventDefault(); selS = new Set(key().pts.map((_, i) => i)); refresh(); }
     else if (selS.size && e.key.startsWith('Arrow')) {
       e.preventDefault(); snap(); const st = e.shiftKey ? 5 : 0.5, dx = e.key === 'ArrowLeft' ? -st : e.key === 'ArrowRight' ? st : 0, dy = e.key === 'ArrowUp' ? st : e.key === 'ArrowDown' ? -st : 0;
-      for (const j of selS) { const p = key().pts[j]; key().pts[j] = r1([p[0] + dx, p[1] + dy, p[2]]); }
+      delete key().stamp; for (const j of selS) { const p = key().pts[j]; key().pts[j] = r1([p[0] + dx, p[1] + dy, p[2]]); }
       api.changed(false);
     }
   });
@@ -348,7 +419,7 @@ export function initEditor(api) {
   $('pDel').onclick = delSel;
   function corner() {
     const K = key(); if (!selS.size || K.cad) return;
-    const sharp = ![...selS].every(j => K.pts[j][2]); snap();
+    const sharp = ![...selS].every(j => K.pts[j][2]); snap(); delete K.stamp;
     for (const j of selS) { const p = K.pts[j]; K.pts[j] = sharp ? [p[0], p[1], 1] : [p[0], p[1]]; }
     if (sharp && !sk().smooth) sk().smooth = true;
     api.changed(false);
@@ -357,27 +428,37 @@ export function initEditor(api) {
   // ---- shape stamp ----
   const stParams = () => ({ kind: $('stK').value, n: Math.max(3, Math.min(24, Math.round(+$('stN').value || 6))), R: Math.max(2, +$('stR').value || 30), round: Math.max(0, +$('stRd').value || 0), inner: Math.max(0.1, Math.min(0.95, (+$('stI').value || 50) / 100)), stretch: Math.max(0.2, Math.min(5, +$('stS').value || 1)), rot: +$('stA').value || 0, cx: +$('stX').value || 0, cy: +$('stY').value || 0 });
   const stUI = () => { const k = $('stK').value; $('stNw').hidden = k === 'circle'; $('stRdw').hidden = k === 'circle'; $('stIw').hidden = k !== 'star'; $('stNl').textContent = k === 'star' ? 'Points' : 'Sides'; };
-  const showPreview = on => { preview = on ? stamp(stParams()) : null; draw(); };
+  const linked = () => { const K = key(); return !!(K && K.stamp && !K.cad); };
+  const showPreview = on => { preview = on && !linked() ? stamp(stParams()) : null; draw(); };
+  function setStampUI(o) { $('stK').value = o.kind; $('stN').value = o.n; $('stR').value = o.R; $('stRd').value = o.round; $('stI').value = Math.round(o.inner * 100); $('stS').value = o.stretch; $('stA').value = o.rot; $('stX').value = o.cx || 0; $('stY').value = o.cy || 0; stUI(); }
+  let stPending = false;
+  const applyStamp = K => { K.pts = stamp(K.stamp); if (K.pts.some(p => p[2])) sk().smooth = true; };
   const stBox = $('stamp');
   stBox.addEventListener('pointerenter', () => showPreview(true)); stBox.addEventListener('pointerleave', () => { if (!stBox.contains(document.activeElement)) showPreview(false); });
   stBox.addEventListener('focusin', () => showPreview(true)); stBox.addEventListener('focusout', e => { if (!stBox.contains(e.relatedTarget)) showPreview(false); });
-  stBox.addEventListener('input', () => { stUI(); showPreview(true); });
+  stBox.addEventListener('input', () => {
+    stUI();
+    if (!linked()) { showPreview(true); return; }
+    // A stamped section follows its stamp: edits apply straight away.
+    if (!stPending) { snap(); stPending = true; }
+    const K = key(); K.stamp = stParams(); applyStamp(K); api.changed(true);
+  });
+  stBox.addEventListener('change', () => { if (stPending) { stPending = false; api.changed(false); } });
   $('stGo').onclick = () => {
-    snap(); const pts = stamp(stParams()); key().pts = pts; delete key().cad;
-    if (pts.some(p => p[2])) sk().smooth = true;
+    snap(); const K = key(); delete K.cad; K.stamp = stParams(); applyStamp(K);
     clearSel(); preview = null; api.changed(false);
   };
   $('stCad').onclick = () => {
     const c = stampToCad(stParams()); if (!c) { api.msg('An ellipse has no exact CAD form: set Stretch to 1, or use Replace this section.'); return; }
-    snap(); key().cad = c; cadSel = -1; cadTool = 'select'; preview = null; clearSel(); cadCommit();
+    snap(); key().cad = c; delete key().stamp; cadSel = -1; cadTool = 'select'; preview = null; clearSel(); cadCommit();
   };
-  $('stFill').onclick = () => { const K = key(); let r = 0; for (const p of ctrlCurve(K.pts, sk().smooth)) r = Math.max(r, Math.hypot(p[0], p[1])); $('stR').value = Math.round(r); showPreview(true); };
+  $('stFill').onclick = () => { const K = key(); let r = 0; for (const p of ctrlCurve(K.pts, sk().smooth)) r = Math.max(r, Math.hypot(p[0], p[1])); $('stR').value = Math.round(r); if (linked()) { snap(); K.stamp = stParams(); applyStamp(K); api.changed(false); } else showPreview(true); };
   stUI();
   $('smooth').onclick = () => { snap(); sk().smooth = !sk().smooth; api.changed(false); };
   const toggle = k => () => { vis[k] = !vis[k]; try { localStorage.setItem('vasegen-vis', JSON.stringify(vis)); } catch (e) { /* storage off */ } refresh(); };
   $('vOthers').onclick = toggle('others'); $('vBlend').onclick = toggle('blend');
-  $('sym').onclick = () => { snap(); delete key().cad; key().pts = symmetrize(key().pts, sk().smooth, +$('symN').value).map(r1); clearSel(); api.changed(false); };
-  $('circ').onclick = () => { snap(); const K = key(), r = Math.max(10, plen(ctrlCurve(K.pts, sk().smooth)) / (2 * Math.PI)); K.pts = circlePts(Math.round(r), 16); delete K.cad; clearSel(); api.changed(false); };
+  $('sym').onclick = () => { snap(); delete key().cad; delete key().stamp; key().pts = symmetrize(key().pts, sk().smooth, +$('symN').value).map(r1); clearSel(); api.changed(false); };
+  $('circ').onclick = () => { snap(); const K = key(), r = Math.max(10, plen(ctrlCurve(K.pts, sk().smooth)) / (2 * Math.PI)); K.pts = circlePts(Math.round(r), 16); delete K.cad; delete K.stamp; clearSel(); api.changed(false); };
   $('undo').onclick = () => restore(undo, redo);
   $('redo').onclick = () => restore(redo, undo);
   $('fitv').onclick = () => { fitView(); draw(); };
@@ -388,7 +469,7 @@ export function initEditor(api) {
     const K = key(), cur = ctrlCurve(K.pts, sk().smooth); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const p of cur) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
     const w = Math.max(4, Math.round(x1 - x0)), h = Math.max(4, Math.round(y1 - y0));
-    snap(); K.cad = { x0: Math.round(x0), y0: Math.round(y0), h0: 0, fillet: Math.min(4, Math.floor(Math.min(w, h) / 5)), mirror: { on: false, axis: 0 }, n: 1, segs: [{ t: 'line', len: w, turn: 0 }, { t: 'line', len: h, turn: 90 }, { t: 'line', len: w, turn: 90 }, { t: 'line', len: h, turn: 90 }] };
+    snap(); delete K.stamp; K.cad = { x0: Math.round(x0), y0: Math.round(y0), h0: 0, fillet: Math.min(4, Math.floor(Math.min(w, h) / 5)), mirror: { on: false, axis: 0 }, n: 1, segs: [{ t: 'line', len: w, turn: 0 }, { t: 'line', len: h, turn: 90 }, { t: 'line', len: w, turn: 90 }, { t: 'line', len: h, turn: 90 }] };
     cadSel = -1; cadCommit();
   }
   // Douglas-Peucker on the closed outline, keeping every kept point sharp: exact shape, editable point count.
@@ -405,7 +486,7 @@ export function initEditor(api) {
   $('cadTool').onclick = e => { const b = e.target.closest('button'); if (b) { setCadTool(b.dataset.v); cv.focus(); } };
   $('cadClear').onclick = () => { snap(); key().cad.segs = []; cadNeedStart = true; cadTool = 'line'; cadSel = -1; cadCommit(); cv.focus(); };
   $('cadTpl').innerHTML = Object.entries(CAD_TEMPLATES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
-  $('cadTplGo').onclick = () => { snap(); key().cad = JSON.parse(JSON.stringify(CAD_TEMPLATES[$('cadTpl').value].cad)); cadSel = -1; cadCommit(); };
+  $('cadTplGo').onclick = () => { snap(); delete key().stamp; key().cad = JSON.parse(JSON.stringify(CAD_TEMPLATES[$('cadTpl').value].cad)); cadSel = -1; cadCommit(); };
   $('cadAdd').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const c = key().cad, at = cadSel >= 0 ? cadSel + 1 : c.segs.length;
     snap(); c.segs.splice(at, 0, { t: b.dataset.t, ...SEG_DEFAULT[b.dataset.t] }); cadSel = at; cadCommit();
