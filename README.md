@@ -21,6 +21,7 @@ Pick your printer (Bambu Lab, Prusa, Creality presets or a custom W × D × H bu
 | `public/js/geometry.js` | `makeModel(P)`: sections at height z, slit topology, watertight mesh, estimates |
 | `public/js/sketch.js` | drawn sections: Catmull-Rom curves, arc-length resample, ring alignment, monotone-cubic blend over height, symmetrize |
 | `public/js/editor.js` | the section drawing board (points, freehand, sections list, undo) |
+| `public/js/cad.js` | dimension-driven CAD sections: segments → lines/arcs → mirror → circular pattern → fillets → outline |
 | `public/js/main.js` | sidebar, presets, 3D view, layer view, checks, slicer settings, STL/JSON save |
 | `public/js/export.js` | binary STL writer + download |
 | `serve.mjs` | zero-dependency static server (from kumiko-cad), `--host --port --dir` |
@@ -43,6 +44,15 @@ Pick your printer (Bambu Lab, Prusa, Creality presets or a custom W × D × H bu
 - **Sharp points** are stored as `[x, y, 1]`. A curve span next to a sharp point uses a reflected phantom
   neighbour, so it leaves along the chord, and a span between two sharp points is a straight line. The shape stamp
   (circle/ellipse, polygon, star) builds rounded corners as arcs with sharp ends, so straight edges meet arcs tangentially.
+- **CAD sections:** a section can instead be a list of dimensioned segments, drawn like a turtle from a start point
+  and heading: *Line* (length, turn first; + = left), *Arc* (radius, sweep; + = left), *To point* (x, y),
+  *Polar point* (radius, angle) and *Repeat* (the last k rows, n times in total, for a feature along an edge).
+  The path is mirrored (reflected copy reversed and joined, axis through the origin), copied N times round the
+  centre, closed with a straight line if it doesn't end at the start, and line-line corners get the fillet radius
+  (clamped to 48% of each line). The result is stored as sharp points in `key.pts` next to `key.cad`, so blending and
+  the mesh treat it like any drawn section; *Convert to points* keeps the shape (Douglas-Peucker, 0.05 mm). Features
+  smaller than about 1 mm are softened by the 360-point resample. Not yet: constraints that update together
+  (parallel, tangent, equal).
 - **Moving slit:** slit position u0(z) = base angle + twist·t + wander·sin(2π·cycles·t), as a fraction of the outline.
   Both slit faces use the normal at u0, so they stay parallel and 0.02 mm apart even on a tight corner (otherwise
   they crossed and earcut dropped a triangle). A moving slit drags each row's vertices along the outline, so rows are

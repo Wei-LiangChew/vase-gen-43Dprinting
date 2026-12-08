@@ -1,5 +1,6 @@
 // Section editor: draw/edit closed cross-sections at several heights (P.sketch.keys).
 import { ctrlCurve, circlePts, symmetrize, ccw, resample, plen, stamp } from './sketch.js';
+import { compileCad, SEG_FIELDS, SEG_NAMES, SEG_DEFAULT, CAD_TEMPLATES } from './cad.js';
 
 const $ = id => document.getElementById(id);
 const r1 = p => (p[2] ? [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10, 1] : [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]);
@@ -11,6 +12,13 @@ export function initEditor(api) {
   const vis = { others: true, blend: true };
   try { Object.assign(vis, JSON.parse(localStorage.getItem('vasegen-vis') || '{}')); } catch (e) { /* defaults */ }
   const undo = [], redo = [];
+  let cadSel = -1, cadSig = '', cadPending = false;
+  const cadCache = new WeakMap();
+  // CAD sections keep key.pts in step with key.cad, so the shaper and everything downstream just see points.
+  const r3 = v => Math.round(v * 1000) / 1000;
+  function syncCad(k) { const o = compileCad(k.cad); cadCache.set(k, { sig: JSON.stringify(k.cad), o }); if (o.pts.length >= 3) k.pts = o.pts.map(p => [r3(p[0]), r3(p[1]), 1]); return o; }
+  const cadOut = k => { const c = cadCache.get(k); return c && c.sig === JSON.stringify(k.cad) ? c.o : syncCad(k); };
+  const isCad = () => !!key().cad;
   const sk = () => api.P().sketch;
   const keysSorted = () => sk().keys.slice().sort((a, b) => a.h - b.h);
   const key = () => keysSorted()[Math.min(sel, sk().keys.length - 1)];
@@ -52,7 +60,8 @@ export function initEditor(api) {
       x.fillStyle = ink; x.beginPath(); x.arc(q[0], q[1], 4, 0, 7); x.fill(); x.font = '13px "Instrument Sans",sans-serif'; x.fillText('slit', q[0] + 8, q[1] - 6);
     }
     if (preview) { x.setLineDash([6, 4]); x.strokeStyle = fil; x.lineWidth = 2; path(ctrlCurve(preview, true)); x.stroke(); x.setLineDash([]); }
-    K.pts.forEach((p, i) => { const s = selS.has(i), q = toS(p), rr = s ? 7.5 : 5.5; x.beginPath(); if (p[2]) x.rect(q[0] - rr * 0.85, q[1] - rr * 0.85, rr * 1.7, rr * 1.7); else x.arc(q[0], q[1], rr, 0, 7); x.fillStyle = s ? '#fff' : fil; x.fill(); x.lineWidth = 2; x.strokeStyle = s ? fil : '#fff'; x.stroke(); });
+    if (K.cad) drawCad(x, K, ink, fil, mute);
+    else K.pts.forEach((p, i) => { const s = selS.has(i), q = toS(p), rr = s ? 7.5 : 5.5; x.beginPath(); if (p[2]) x.rect(q[0] - rr * 0.85, q[1] - rr * 0.85, rr * 1.7, rr * 1.7); else x.arc(q[0], q[1], rr, 0, 7); x.fillStyle = s ? '#fff' : fil; x.fill(); x.lineWidth = 2; x.strokeStyle = s ? fil : '#fff'; x.stroke(); });
     if (box) {
       const [ax, ay] = box.a, [ex, ey] = box.b;
       x.fillStyle = fil; x.globalAlpha = 0.1; x.fillRect(Math.min(ax, ex), Math.min(ay, ey), Math.abs(ex - ax), Math.abs(ey - ay));
@@ -62,6 +71,46 @@ export function initEditor(api) {
     x.fillStyle = ink; x.font = '13px "Instrument Sans",sans-serif';
     x.fillText(`Section at ${Math.round(K.h * 100)}% height · grid 10 mm · dashed = ${api.bed().w} × ${api.bed().d} mm plate`, 10, H - 10);
   }
+
+  function drawCad(x, K, ink, fil, mute) {
+    const o = cadOut(K), c = K.cad;
+    const prim = q => { if (q.c) { const [cx, cy] = toS(q.c); x.arc(cx, cy, q.r * sc, -q.a0, -q.a1, q.a1 > q.a0); } else { const a = toS(q.a), b = toS(q.b); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); } };
+    x.lineCap = 'round';
+    for (const q of o.unit) { const on = q.src === cadSel; x.strokeStyle = on ? fil : ink; x.lineWidth = on ? 5 : 1.6; x.globalAlpha = on ? 1 : 0.85; x.beginPath(); prim(q); x.stroke(); }
+    x.globalAlpha = 1;
+    if (o.closeGap > 0.01 && o.unit.length) { const a = toS(o.unit[o.unit.length - 1].b), b = toS([+c.x0 || 0, +c.y0 || 0]); x.setLineDash([3, 4]); x.strokeStyle = mute; x.lineWidth = 1.5; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.setLineDash([]); }
+    if (c.mirror && c.mirror.on) { const al = (+c.mirror.axis || 0) * Math.PI / 180, R = view * 1.5, a = toS([-R * Math.cos(al), -R * Math.sin(al)]), b = toS([R * Math.cos(al), R * Math.sin(al)]); x.setLineDash([10, 4, 2, 4]); x.strokeStyle = mute; x.lineWidth = 1; x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.setLineDash([]); }
+    const s0 = toS([+c.x0 || 0, +c.y0 || 0]), h = (+c.h0 || 0) * Math.PI / 180, tip = [s0[0] + 18 * Math.cos(h), s0[1] - 18 * Math.sin(h)];
+    x.strokeStyle = ink; x.fillStyle = ink; x.lineWidth = 2; x.beginPath(); x.arc(s0[0], s0[1], 4, 0, 7); x.fill(); x.beginPath(); x.moveTo(s0[0], s0[1]); x.lineTo(tip[0], tip[1]); x.stroke();
+    x.beginPath(); x.moveTo(tip[0], tip[1]); x.lineTo(tip[0] - 7 * Math.cos(h - 0.45), tip[1] + 7 * Math.sin(h - 0.45)); x.lineTo(tip[0] - 7 * Math.cos(h + 0.45), tip[1] + 7 * Math.sin(h + 0.45)); x.closePath(); x.fill();
+    x.font = '600 12px "Instrument Sans",sans-serif'; x.textBaseline = 'middle';
+    // Selected row's label first, then the rest where they don't overlap one already drawn.
+    cadLabels = [];
+    const ls = o.labels.slice().sort((p, q) => (q.row === cadSel) - (p.row === cadSel));
+    for (const l of ls) { const q = toS(l.pos), w = x.measureText(l.text).width + 10, r = { row: l.row, x0: q[0] - w / 2, x1: q[0] + w / 2, y0: q[1] - 10, y1: q[1] + 10 };
+      if (l.row !== cadSel && cadLabels.some(o2 => r.x0 < o2.x1 + 2 && r.x1 > o2.x0 - 2 && r.y0 < o2.y1 + 2 && r.y1 > o2.y0 - 2)) continue;
+      cadLabels.push(r); }
+    cadLabels.reverse().forEach(r => { const l = { text: o.labels.find(z => z.row === r.row).text }, q = [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2], w = r.x1 - r.x0, on = r.row === cadSel; x.fillStyle = on ? fil : ink; x.globalAlpha = on ? 1 : 0.82; x.beginPath(); x.roundRect(q[0] - w / 2, q[1] - 10, w, 20, 10); x.fill(); x.globalAlpha = 1; x.fillStyle = on ? '#fff' : getComputedStyle(document.body).backgroundColor; x.fillText(l.text, q[0] - w / 2 + 5, q[1] + 0.5); });
+    cadLabels.reverse();
+    x.textBaseline = 'alphabetic'; x.lineCap = 'butt';
+  }
+  let cadLabels = [];
+  const stepOf = f => (f === 'turn' || f === 'sweep' || f === 'a' ? 5 : f === 'k' || f === 'n' ? 1 : 0.5);
+  function renderCad() {
+    const K = key(); if (!K.cad) { cadSig = ''; return; }
+    const c = K.cad, o = cadOut(K), sig = JSON.stringify(c) + '|' + sk().keys.indexOf(K);
+    const info = [...o.err];
+    if (!o.err.length || o.pts.length) info.push(`Perimeter ${o.perim.toFixed(1)} mm.`);
+    if (o.closeGap > 0.05) info.push(`A closing line of ${o.closeGap.toFixed(1)} mm joins the end back to the start (dotted).`);
+    $('cadInfo').textContent = info.join(' ');
+    $('cadInfo').classList.toggle('bad', !!o.err.length);
+    if (sig === cadSig) { markRow(); return; }
+    cadSig = sig;
+    document.querySelectorAll('#cadBox [data-h]').forEach(el => { const [a, b] = el.dataset.h.split('.'), v = b ? (c[a] || {})[b] : c[a]; if (el.type === 'checkbox') el.checked = !!v; else el.value = v ?? 0; });
+    $('cadRows').innerHTML = c.segs.map((s, i) => `<li data-row="${i}"><div class="rh"><b>${i + 1}</b><select data-row="${i}" data-f="t" aria-label="Row ${i + 1} type">${Object.entries(SEG_NAMES).map(([v, n]) => `<option value="${v}"${v === s.t ? ' selected' : ''}>${n}</option>`).join('')}</select><button type="button" class="btn" data-act="up" data-row="${i}"${i ? '' : ' disabled'} aria-label="Move row ${i + 1} up">↑</button><button type="button" class="btn" data-act="down" data-row="${i}"${i < c.segs.length - 1 ? '' : ' disabled'} aria-label="Move row ${i + 1} down">↓</button><button type="button" class="btn" data-act="del" data-row="${i}" aria-label="Delete row ${i + 1}">✕</button></div><div class="sg">${SEG_FIELDS[s.t].map(([f, l, u]) => `<label>${l}${u ? ', ' + u : ''}<input type="number" data-row="${i}" data-f="${f}" value="${s[f] ?? 0}" step="${stepOf(f)}"></label>`).join('')}</div></li>`).join('');
+    markRow();
+  }
+  const markRow = () => document.querySelectorAll('#cadRows li').forEach(li => li.classList.toggle('on', +li.dataset.row === cadSel));
 
   function renderKeys() {
     const ks = keysSorted(), K = key();
@@ -74,6 +123,10 @@ export function initEditor(api) {
     $('pDel').disabled = !selS.size; $('pCorner').disabled = !selS.size;
     const allSharp = selS.size && [...selS].every(j => key().pts[j] && key().pts[j][2]); $('pCorner').textContent = allSharp ? 'Make smooth' : 'Make sharp corner'; $('pDel').textContent = selS.size > 1 ? `Delete ${selS.size} points` : 'Delete point';
     $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
+    const cad = isCad();
+    document.querySelectorAll('#ktype button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'cad') === cad));
+    $('ptsTools').hidden = cad; $('ptsHelp').hidden = cad; $('cadBox').hidden = !cad;
+    renderCad();
   }
   function refresh() { if (api.P().shape !== 'sketch') return; renderKeys(); draw(); }
 
@@ -81,6 +134,17 @@ export function initEditor(api) {
   const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   const hitPt = (sx, sy) => { let best = -1, bd = 14; key().pts.forEach((p, i) => { const q = toS(p), d = Math.hypot(q[0] - sx, q[1] - sy); if (d < bd) { bd = d; best = i; } }); return best; };
   const segDist = (p, a, b) => { const ex = b[0] - a[0], ey = b[1] - a[1], l = ex * ex + ey * ey || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / l)); return Math.hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey); };
+  function cadHit(sx, sy) {
+    for (const l of cadLabels) if (sx >= l.x0 && sx <= l.x1 && sy >= l.y0 && sy <= l.y1) return l.row;
+    const w = toW(sx, sy); let bd = 12 / sc, row = -1;
+    for (const q of cadOut(key()).unit) {
+      let d;
+      if (q.c) { d = Infinity; for (let j = 0; j < 24; j++) { const a = q.a0 + (q.a1 - q.a0) * j / 24, b = q.a0 + (q.a1 - q.a0) * (j + 1) / 24; d = Math.min(d, segDist(w, [q.c[0] + q.r * Math.cos(a), q.c[1] + q.r * Math.sin(a)], [q.c[0] + q.r * Math.cos(b), q.c[1] + q.r * Math.sin(b)])); } }
+      else d = segDist(w, q.a, q.b);
+      if (d < bd) { bd = d; row = q.src; }
+    }
+    return row;
+  }
   function nearCurve(sx, sy) {
     const w = toW(sx, sy), cur = ctrlCurve(key().pts, sk().smooth, 8), per = sk().smooth ? 8 : 1;
     let bd = 12 / sc, seg = -1;
@@ -89,6 +153,7 @@ export function initEditor(api) {
   }
   cv.addEventListener('pointerdown', e => {
     const [sx, sy] = pos(e); cv.setPointerCapture(e.pointerId); cv.focus();
+    if (isCad()) { cadSel = cadHit(sx, sy); refresh(); if (cadSel >= 0) { const li = document.querySelector(`#cadRows li[data-row="${cadSel}"]`); if (li) { const ol = $('cadRows'), a = li.getBoundingClientRect(), o = ol.getBoundingClientRect(); if (a.top < o.top || a.bottom > o.bottom) ol.scrollTop += a.top - o.top - 6; } } return; }
     if (tool === 'pen') { stroke = [toW(sx, sy)]; draw(); return; }
     const i = hitPt(sx, sy);
     if (i >= 0) {
@@ -115,6 +180,7 @@ export function initEditor(api) {
       key().pts.forEach((p, i) => { const q = toS(p); if (q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1) selS.add(i); });
       draw(); return;
     }
+    if (!drag && isCad()) { cv.style.cursor = cadHit(sx, sy) >= 0 ? 'pointer' : 'default'; return; }
     if (!drag) { cv.style.cursor = hitPt(sx, sy) >= 0 ? 'grab' : nearCurve(sx, sy) >= 0 ? 'copy' : 'crosshair'; return; }
     const w = toW(sx, sy), dx = w[0] - drag.start[0], dy = w[1] - drag.start[1];
     if (!drag.moved && Math.hypot(dx, dy) * sc < 2) return;
@@ -125,7 +191,7 @@ export function initEditor(api) {
   const end = () => {
     if (stroke) {
       const s = stroke; stroke = null;
-      if (s.length > 6 && plen(s) > 15) { snap(); const n = Math.max(8, Math.min(32, Math.round(plen(s) / 10))); key().pts = ccw(resample(s, n)).map(r1); clearSel(); api.changed(false); }
+      if (s.length > 6 && plen(s) > 15) { snap(); const n = Math.max(8, Math.min(32, Math.round(plen(s) / 10))); key().pts = ccw(resample(s, n)).map(r1); delete key().cad; clearSel(); api.changed(false); }
       draw(); return;
     }
     if (box) { const tiny = Math.hypot(box.b[0] - box.a[0], box.b[1] - box.a[1]) < 3; if (tiny && !box.add) clearSel(); box = null; refresh(); return; }
@@ -135,12 +201,13 @@ export function initEditor(api) {
   };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
   const delSel = () => {
-    const K = key(); if (!selS.size) return;
+    const K = key(); if (!selS.size || K.cad) return;
     if (K.pts.length - selS.size < 3) { api.msg('A section needs at least 3 points: leave 3 or more unselected.'); return; }
     snap(); K.pts = K.pts.filter((_, i) => !selS.has(i)); clearSel(); api.changed(false);
   };
   cv.addEventListener('dblclick', e => { const [sx, sy] = pos(e), i = hitPt(sx, sy); if (i >= 0) { selS = new Set([i]); delSel(); } });
   cv.addEventListener('keydown', e => {
+    if (isCad()) { if (e.key === 'Escape') { cadSel = -1; refresh(); } return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); delSel(); }
     else if (e.key === 'Escape') { clearSel(); refresh(); }
     else if (e.key === 'c' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); corner(); }
@@ -157,12 +224,12 @@ export function initEditor(api) {
   });
 
   // ---- section toolbar ----
-  $('keys').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = +b.dataset.i; clearSel(); api.setSecT(key().h); refresh(); };
+  $('keys').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = +b.dataset.i; clearSel(); cadSel = -1; api.setSecT(key().h); refresh(); };
   $('kAdd').onclick = () => {
     const t = Math.round(api.secT() * 100) / 100, ks = keysSorted(), near = ks.findIndex(k => Math.abs(k.h - t) < 0.02);
     if (near >= 0) { sel = near; clearSel(); refresh(); return; }
     snap(); const ring = api.model().shaper.ring(t), n = Math.round(ks.reduce((a, k) => a + k.pts.length, 0) / ks.length);
-    const k = { h: t, pts: resample(ring, Math.max(8, n)).map(r1) }; sk().keys.push(k); sel = keysSorted().indexOf(k); clearSel(); api.changed(false);
+    const k = { h: t, pts: resample(ring, Math.max(8, Math.min(48, n))).map(r1) }; sk().keys.push(k); sel = keysSorted().indexOf(k); clearSel(); api.changed(false);
   };
   $('kDel').onclick = () => { if (sk().keys.length < 2) return; snap(); const K = key(); sk().keys.splice(sk().keys.indexOf(K), 1); sel = Math.max(0, sel - 1); clearSel(); api.changed(false); };
   let hSnapped = false;
@@ -176,7 +243,7 @@ export function initEditor(api) {
   $('tool').onclick = e => { const b = e.target.closest('button'); if (!b) return; tool = b.dataset.v; renderKeys(); };
   $('pDel').onclick = delSel;
   function corner() {
-    const K = key(); if (!selS.size) return;
+    const K = key(); if (!selS.size || K.cad) return;
     const sharp = ![...selS].every(j => K.pts[j][2]); snap();
     for (const j of selS) { const p = K.pts[j]; K.pts[j] = sharp ? [p[0], p[1], 1] : [p[0], p[1]]; }
     if (sharp && !sk().smooth) sk().smooth = true;
@@ -192,7 +259,7 @@ export function initEditor(api) {
   stBox.addEventListener('focusin', () => showPreview(true)); stBox.addEventListener('focusout', e => { if (!stBox.contains(e.relatedTarget)) showPreview(false); });
   stBox.addEventListener('input', () => { stUI(); showPreview(true); });
   $('stGo').onclick = () => {
-    snap(); const pts = stamp(stParams()); key().pts = pts;
+    snap(); const pts = stamp(stParams()); key().pts = pts; delete key().cad;
     if (pts.some(p => p[2])) sk().smooth = true;
     clearSel(); preview = null; api.changed(false);
   };
@@ -201,12 +268,63 @@ export function initEditor(api) {
   $('smooth').onclick = () => { snap(); sk().smooth = !sk().smooth; api.changed(false); };
   const toggle = k => () => { vis[k] = !vis[k]; try { localStorage.setItem('vasegen-vis', JSON.stringify(vis)); } catch (e) { /* storage off */ } refresh(); };
   $('vOthers').onclick = toggle('others'); $('vBlend').onclick = toggle('blend');
-  $('sym').onclick = () => { snap(); key().pts = symmetrize(key().pts, sk().smooth, +$('symN').value).map(r1); clearSel(); api.changed(false); };
-  $('circ').onclick = () => { snap(); const K = key(), r = Math.max(10, plen(ctrlCurve(K.pts, sk().smooth)) / (2 * Math.PI)); K.pts = circlePts(Math.round(r), 16); clearSel(); api.changed(false); };
+  $('sym').onclick = () => { snap(); delete key().cad; key().pts = symmetrize(key().pts, sk().smooth, +$('symN').value).map(r1); clearSel(); api.changed(false); };
+  $('circ').onclick = () => { snap(); const K = key(), r = Math.max(10, plen(ctrlCurve(K.pts, sk().smooth)) / (2 * Math.PI)); K.pts = circlePts(Math.round(r), 16); delete K.cad; clearSel(); api.changed(false); };
   $('undo').onclick = () => restore(undo, redo);
   $('redo').onclick = () => restore(redo, undo);
   $('fitv').onclick = () => { fitView(); draw(); };
 
+  // ---- CAD sections ----
+  const cadCommit = () => { cadPending = false; syncCad(key()); cadSig = ''; api.changed(false); };
+  function toCad() {
+    const K = key(), cur = ctrlCurve(K.pts, sk().smooth); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const p of cur) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const w = Math.max(4, Math.round(x1 - x0)), h = Math.max(4, Math.round(y1 - y0));
+    snap(); K.cad = { x0: Math.round(x0), y0: Math.round(y0), h0: 0, fillet: Math.min(4, Math.floor(Math.min(w, h) / 5)), mirror: { on: false, axis: 0 }, n: 1, segs: [{ t: 'line', len: w, turn: 0 }, { t: 'line', len: h, turn: 90 }, { t: 'line', len: w, turn: 90 }, { t: 'line', len: h, turn: 90 }] };
+    cadSel = -1; cadCommit();
+  }
+  // Douglas-Peucker on the closed outline, keeping every kept point sharp: exact shape, editable point count.
+  function simplify(P, tol) {
+    const keep = new Uint8Array(P.length); let far = 0, fd = -1;
+    P.forEach((p, i) => { const d = Math.hypot(p[0] - P[0][0], p[1] - P[0][1]); if (d > fd) { fd = d; far = i; } });
+    const rec = (i, j) => { let bi = -1, bd = tol; for (let k = i + 1; k < j; k++) { const d = segDist(P[k], P[i], P[j % P.length]); if (d > bd) { bd = d; bi = k; } } if (bi >= 0) { keep[bi] = 1; rec(i, bi); rec(bi, j); } };
+    keep[0] = keep[far] = 1; rec(0, far); rec(far, P.length);
+    return P.filter((_, i) => keep[i]);
+  }
+  function toPts() { const K = key(); if (!K.cad) return; snap(); K.pts = simplify(cadOut(K).pts, 0.05).map(p => [r3(p[0]), r3(p[1]), 1]); delete K.cad; sk().smooth = true; cadSel = -1; clearSel(); api.changed(false); }
+  $('ktype').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'cad' && !isCad()) toCad(); else if (b.dataset.v === 'pts' && isCad()) toPts(); };
+  $('cadPts').onclick = toPts;
+  $('cadTpl').innerHTML = Object.entries(CAD_TEMPLATES).map(([k, v]) => `<option value="${k}">${v.name}</option>`).join('');
+  $('cadTplGo').onclick = () => { snap(); key().cad = JSON.parse(JSON.stringify(CAD_TEMPLATES[$('cadTpl').value].cad)); cadSel = -1; cadCommit(); };
+  $('cadAdd').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const c = key().cad, at = cadSel >= 0 ? cadSel + 1 : c.segs.length;
+    snap(); c.segs.splice(at, 0, { t: b.dataset.t, ...SEG_DEFAULT[b.dataset.t] }); cadSel = at; cadCommit();
+    const inp = document.querySelector(`#cadRows li[data-row="${at}"] input`); if (inp) { inp.focus(); inp.select(); }
+  };
+  const box2 = $('cadBox');
+  box2.addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b) return; const c = key().cad, i = +b.dataset.row;
+    snap();
+    if (b.dataset.act === 'del') { c.segs.splice(i, 1); cadSel = Math.min(cadSel, c.segs.length - 1); }
+    else { const j = b.dataset.act === 'up' ? i - 1 : i + 1; [c.segs[i], c.segs[j]] = [c.segs[j], c.segs[i]]; cadSel = j; }
+    cadCommit();
+  });
+  box2.addEventListener('focusin', e => { const li = e.target.closest('#cadRows li'); const r = li ? +li.dataset.row : -1; if (r !== cadSel) { cadSel = r; markRow(); draw(); } });
+  box2.addEventListener('input', e => {
+    const el = e.target, c = key() && key().cad; if (!c || el.dataset.f === 't') return;
+    if (el.type === 'checkbox') { snap(); c.mirror = { ...(c.mirror || { axis: 0 }), on: el.checked }; cadCommit(); return; }
+    if (el.value === '' || !Number.isFinite(+el.value)) return;
+    if (!cadPending) { snap(); cadPending = true; }
+    if (el.dataset.h) { const [a, b] = el.dataset.h.split('.'); if (b) c[a] = { ...(c[a] || {}), [b]: +el.value }; else c[a] = +el.value; }
+    else c.segs[+el.dataset.row][el.dataset.f] = +el.value;
+    syncCad(key()); cadSig = JSON.stringify(c) + '|' + sk().keys.indexOf(key()); api.changed(true);
+  });
+  box2.addEventListener('change', e => {
+    const el = e.target, c = key() && key().cad; if (!c) return;
+    if (el.dataset.f === 't') { snap(); const i = +el.dataset.row, old = c.segs[i], t = el.value; c.segs[i] = { t, ...SEG_DEFAULT[t], ...('turn' in SEG_DEFAULT[t] && 'turn' in old ? { turn: old.turn } : {}) }; cadSel = i; cadCommit(); return; }
+    if (el.type !== 'checkbox' && cadPending) cadCommit();
+  });
+
   const ro = new ResizeObserver(() => { if (api.P().shape === 'sketch') draw(); }); ro.observe(cv);
-  return { refresh, fitView, resetSel() { sel = 0; clearSel(); undo.length = 0; redo.length = 0; } };
+  return { refresh, fitView, resetSel() { sel = 0; cadSel = -1; cadSig = ''; clearSel(); undo.length = 0; redo.length = 0; const s = sk(); if (s) for (const k of s.keys) if (k.cad) syncCad(k); } };
 }
