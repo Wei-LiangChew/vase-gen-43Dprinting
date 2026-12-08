@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const r1 = p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10];
 const lobes = (r, n, a, k = 30) => Array.from({ length: k }, (_, i) => { const t = 2 * Math.PI * i / k, rr = r * (1 + a * Math.cos(n * t)); return r1([rr * Math.cos(t), rr * Math.sin(t)]); });
 
-const DEF = { shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, slitPos: 0, slitTwist: 0, slitWav: 0, slitWavN: 2, base: 1, quality: 1, color: '#ff4a1c', sketch: null };
+const DEF = { shape: 'petal', sides: 6, round: 0.3, petals: 7, depth: 0.06, aspect: 1, height: 120, radius: 38, p0: 0.85, p1: 1.05, p2: 1, p3: 0.78, p4: 0.92, twist: 60, ripA: 0, ripN: 12, walls: 2, lw: 0.45, lh: 0.2, slit: 0.02, bed: { id: 'a1mini', w: 180, d: 180, h: 180 }, slitPos: 0, slitTwist: 0, slitWav: 0, slitWavN: 2, base: 1, quality: 1, color: '#ff4a1c', sketch: null };
 const FLAT = { p0: 1, p1: 1, p2: 1, p3: 1, p4: 1 };
 const PRESETS = {
   'Petal vase, double wall': {},
@@ -19,10 +19,15 @@ const PRESETS = {
   'Drawn: round foot to five-lobed rim': { shape: 'sketch', ...FLAT, height: 130, twist: 36, walls: 2, color: '#d94f9b', sketch: { smooth: true, keys: [{ h: 0, pts: circlePts(30, 16).map(r1) }, { h: 0.45, pts: circlePts(42, 16).map(r1) }, { h: 1, pts: lobes(36, 5, 0.18) }] } },
   'Drawn: square base to round lip': { shape: 'sketch', ...FLAT, height: 100, twist: 0, walls: 2, color: '#2f7de1', sketch: { smooth: true, keys: [{ h: 0, pts: [[-32, -32], [0, -34], [32, -32], [34, 0], [32, 32], [0, 34], [-32, 32], [-34, 0]] }, { h: 1, pts: circlePts(34, 16).map(r1) }] } },
 };
+// Build volumes (W × D × H, mm), from each maker's spec sheet.
+const BEDS = [
+  ['a1mini', 'Bambu Lab A1 mini', 180, 180, 180], ['a1', 'Bambu Lab A1', 256, 256, 256], ['p1', 'Bambu Lab P1S / P1P / X1C', 256, 256, 256],
+  ['mk4', 'Prusa MK4 / MK4S', 250, 210, 220], ['mini', 'Prusa MINI', 180, 180, 180], ['ender3', 'Creality Ender-3 V2', 220, 220, 250], ['custom', 'Custom size', 0, 0, 0]];
 const COLORS = ['#ff4a1c', '#2f7de1', '#1f9e6e', '#e3b505', '#d94f9b', '#e9e9ec', '#3a3a3f'];
 const pct = v => Math.round(v * 100) + '%', mm = d => v => v.toFixed(d) + ' mm';
 const notSk = p => p.shape !== 'sketch';
 const CTL = [
+  { g: 'Printer' }, { bed: true },
   { g: 'Cross-section' }, { id: 'shape', seg: [['circle', 'Circle'], ['poly', 'Polygon'], ['petal', 'Petals'], ['sketch', 'Draw']] },
   { note: 'Draw your sections on the board under the 3D view.', show: p => p.shape === 'sketch' },
   { id: 'sides', l: 'Sides', min: 3, max: 12, step: 1, show: p => p.shape == 'poly' },
@@ -54,6 +59,17 @@ $('symN').innerHTML = [2, 3, 4, 5, 6, 7, 8, 10, 12].map(n => `<option value="${n
 CTL.forEach((c, ci) => {
   const d = document.createElement('div');
   if (c.g) { d.className = 'g'; d.textContent = c.g; }
+  else if (c.bed) {
+    d.id = 'w_bed'; c.id = 'bed'; c.isNote = true;
+    d.innerHTML = `<select id="bedSel" aria-label="Printer">${BEDS.map(b => `<option value="${b[0]}">${b[1]}${b[2] ? ` (${b[2]}×${b[3]}×${b[4]})` : ''}</option>`).join('')}</select>
+      <div class="bedc" id="bedC"><label>Width<input type="number" id="bedW" min="50" max="1000" step="1"></label><label>Depth<input type="number" id="bedD" min="50" max="1000" step="1"></label><label>Height<input type="number" id="bedH" min="30" max="1000" step="1"></label></div>`;
+    d.addEventListener('change', e => {
+      if (e.target.id === 'bedSel') { const b = BEDS.find(x => x[0] === e.target.value); P.bed = b[0] === 'custom' ? { ...P.bed, id: 'custom' } : { id: b[0], w: b[2], d: b[3], h: b[4] }; }
+      else { const v = Math.max(+e.target.min, Math.min(+e.target.max, +e.target.value || 0)); P.bed = { ...P.bed, id: 'custom', [{ bedW: 'w', bedD: 'd', bedH: 'h' }[e.target.id]]: v }; }
+      if (P.height > P.bed.h) P.height = P.bed.h;
+      setBed(); changed();
+    });
+  }
   else if (c.note) { d.className = 'note'; d.textContent = c.note; d.id = 'w_note' + ci; c.id = 'note' + ci; c.isNote = true; }
   else if (c.seg) { d.className = 'seg'; d.id = 'w_' + c.id; d.innerHTML = c.seg.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join(''); d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const v = b.dataset.v; if (c.id === 'shape' && v === 'sketch' && !P.sketch) P.sketch = fromAnalytic(); P[c.id] = isNaN(+v) ? v : +v; if (c.id === 'shape') editor.resetSel(); changed(); if (c.id === 'shape' && v === 'sketch') { editor.fitView(); } }; }
   else if (c.sw) { d.className = 'sw'; d.id = 'w_' + c.id; d.innerHTML = c.sw.map(v => `<button type="button" data-v="${v}" style="background:${v}" aria-label="Colour ${v}"></button>`).join(''); d.onclick = e => { const b = e.target.closest('button'); if (!b) return; P.color = b.dataset.v; colour(); }; }
@@ -66,7 +82,7 @@ function fromAnalytic() {
   const pts = Array.from({ length: 24 }, (_, i) => r1(g.at(i / 24, 0)));
   return { smooth: true, keys: [{ h: 0, pts }, { h: 1, pts: pts.map(p => [...p]) }] };
 }
-pre.onchange = () => { if (!pre.value) return; P = { ...DEF, ...JSON.parse(JSON.stringify(PRESETS[pre.value])) }; if (!P.sketch) P.sketch = null; pre.value = ''; editor.resetSel(); changed(); setTimeout(() => { fit(); editor.fitView(); editor.refresh(); }, 60); };
+pre.onchange = () => { if (!pre.value) return; P = { ...DEF, ...JSON.parse(JSON.stringify(PRESETS[pre.value])), bed: P.bed }; if (!P.sketch) P.sketch = null; pre.value = ''; editor.resetSel(); changed(); setTimeout(() => { fit(); editor.fitView(); editor.refresh(); }, 60); };
 function syncUI() {
   for (const c of CTL) {
     if (!c.id) continue; const w = $('w_' + c.id);
@@ -76,6 +92,9 @@ function syncUI() {
     else { $(c.id).value = P[c.id]; $('o_' + c.id).textContent = c.f ? c.f(P[c.id]) : P[c.id]; }
   }
   document.documentElement.style.setProperty('--fil', P.color);
+  $('bedSel').value = P.bed.id; $('bedC').hidden = P.bed.id !== 'custom';
+  $('bedW').value = P.bed.w; $('bedD').value = P.bed.d; $('bedH').value = P.bed.h;
+  $('height').max = Math.max(30, P.bed.h); $('radius').max = Math.max(20, Math.min(P.bed.w, P.bed.d) / 2 - 2);
   $('sk').hidden = P.shape !== 'sketch';
 }
 
@@ -86,14 +105,24 @@ const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 1, 400
 scene.add(new THREE.HemisphereLight(0xffffff, 0x3a3b40, 0.75));
 const dl1 = new THREE.DirectionalLight(0xffffff, 0.85); dl1.position.set(200, 320, 260); scene.add(dl1);
 const dl2 = new THREE.DirectionalLight(0xbfd4ff, 0.35); dl2.position.set(-260, 120, -180); scene.add(dl2);
-const plate = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), new THREE.MeshStandardMaterial({ color: 0x2c2d33, roughness: 0.9 })); plate.rotation.x = -Math.PI / 2; plate.position.y = -0.3; scene.add(plate);
-const grid = new THREE.GridHelper(180, 18, 0x4a4b53, 0x3a3b42); grid.position.y = -0.2; scene.add(grid);
+const plate = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x2c2d33, roughness: 0.9 })); plate.rotation.x = -Math.PI / 2; plate.position.y = -0.3; scene.add(plate);
+let grid = null;
+// Plate + 10 mm grid sized to the chosen printer, centred under the model.
+function setBed() {
+  const { w, d } = P.bed; plate.scale.set(w, d, 1);
+  if (grid) { scene.remove(grid); grid.geometry.dispose(); }
+  const v = [];
+  for (let x = -Math.floor(w / 20) * 10; x <= w / 2; x += 10) v.push(x, 0, -d / 2, x, 0, d / 2);
+  for (let z = -Math.floor(d / 20) * 10; z <= d / 2; z += 10) v.push(-w / 2, 0, z, w / 2, 0, z);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  grid = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x3f4047 })); grid.position.y = -0.2; scene.add(grid);
+}
 const grp = new THREE.Group(); grp.rotation.x = -Math.PI / 2; scene.add(grp);
 const mat = new THREE.MeshStandardMaterial({ color: P.color, roughness: 0.5, metalness: 0, side: THREE.DoubleSide });
 const secPlane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false })); secPlane.rotation.x = -Math.PI / 2; scene.add(secPlane);
 let mesh = null, cur = null, M = null, spin = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const orb = { az: 0.7, el: 0.42, dist: 400, ty: 60 };
-function fit() { const D = Math.max(cur.bx[1] - cur.bx[0], cur.bx[3] - cur.bx[2]); orb.ty = P.height * 0.45; orb.dist = Math.max(P.height, D) * 2.3 + 40; draw3(); }
+function fit() { const D = Math.max(cur.bx[1] - cur.bx[0], cur.bx[3] - cur.bx[2], 0.6 * Math.max(P.bed.w, P.bed.d)); orb.ty = P.height * 0.45; orb.dist = Math.max(P.height, D) * 2.3 + 40; draw3(); }
 function draw3() { const ce = Math.cos(orb.el); cam.position.set(orb.dist * ce * Math.sin(orb.az), orb.ty + orb.dist * Math.sin(orb.el), orb.dist * ce * Math.cos(orb.az)); cam.lookAt(0, orb.ty, 0); ren.render(scene, cam); }
 const vro = new ResizeObserver(() => { const r = cv.getBoundingClientRect(); ren.setSize(r.width, r.height, false); cam.aspect = r.width / Math.max(1, r.height); cam.updateProjectionMatrix(); draw3(); }); vro.observe(cv);
 function show(m) {
@@ -143,8 +172,10 @@ $('secZ').oninput = () => { drawSec(); editor.refresh(); };
 // ---------- checks, figures, settings ----------
 function report() {
   const m = cur, e = M.estimate(), W = m.bx[1] - m.bx[0], Dp = m.bx[3] - m.bx[2], bl = Math.round(M.baseZ / P.lh), list = [];
-  const fits = W <= 176 && Dp <= 176 && P.height <= 180;
-  list.push(fits ? ['ok', `Fits the A1 mini: ${W.toFixed(0)} × ${Dp.toFixed(0)} × ${P.height} mm.`] : ['bad', `Too big for the A1 mini's 180 mm cube: ${W.toFixed(0)} × ${Dp.toFixed(0)} × ${P.height} mm.`]);
+  const B = P.bed, bn = B.id === 'custom' ? 'your printer' : 'the ' + BEDS.find(b => b[0] === B.id)[1], vol = `${B.w} × ${B.d} × ${B.h} mm`;
+  // 2 mm margin each side for the plate edge and skirt; rotating the model 90° is allowed.
+  const fitXY = (W <= B.w - 4 && Dp <= B.d - 4) || (Dp <= B.w - 4 && W <= B.d - 4), fits = fitXY && P.height <= B.h;
+  list.push(fits ? ['ok', `Fits ${bn} (${vol}): model is ${W.toFixed(0)} × ${Dp.toFixed(0)} × ${P.height} mm.`] : ['bad', `Too big for ${bn} (${vol}): model is ${W.toFixed(0)} × ${Dp.toFixed(0)} × ${P.height} mm.`]);
   const oh = m.maxOH;
   list.push(oh > 55 ? ['bad', `Steepest outward lean is ${oh.toFixed(0)}° from vertical. Above about 50° a single spiral wall droops or fails.`] : oh > 42 ? ['cau', `Steepest outward lean is ${oh.toFixed(0)}°. Fine with good cooling; keep it under about 50°.`] : ['ok', `Steepest outward lean is ${Math.max(0, oh).toFixed(0)}°, comfortably printable.`]);
   if (M.sketch) { const bad = M.shaper.problems(); if (bad.length) list.push(['bad', `The outline crosses itself near ${[...new Set(bad.map(h => Math.round(h * 100) + '%'))].slice(0, 4).join(', ')} of the height. Untangle that section, or space sections further apart.`]); }
@@ -180,7 +211,7 @@ $('save').onclick = () => { download(JSON.stringify({ app: 'vase-gen', v: 2, par
 $('open').onclick = () => $('file').click();
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { const j = JSON.parse(await f.text()); if (!j.params) throw new Error('not a vase-gen design'); P = { ...DEF, ...j.params }; editor.resetSel(); changed(); setTimeout(() => { fit(); editor.fitView(); editor.refresh(); }, 60); $('msg').textContent = 'Opened ' + f.name + '.'; }
+  try { const j = JSON.parse(await f.text()); if (!j.params) throw new Error('not a vase-gen design'); P = { ...DEF, bed: P.bed, ...j.params }; editor.resetSel(); setBed(); changed(); setTimeout(() => { fit(); editor.fitView(); editor.refresh(); }, 60); $('msg').textContent = 'Opened ' + f.name + '.'; }
   catch (err) { $('msg').textContent = 'Could not open that file: ' + err.message; }
   e.target.value = '';
 };
@@ -200,6 +231,7 @@ function colour() { syncUI(); try { localStorage.setItem('vasegen1', JSON.string
 const editor = initEditor({
   P: () => P,
   model: () => M,
+  bed: () => P.bed,
   secT: () => +$('secZ').value,
   setSecT: t => { $('secZ').value = t; drawSec(); },
   msg: t => { $('skmsg').textContent = t; clearTimeout(window.__skm); window.__skm = setTimeout(() => { $('skmsg').textContent = ''; }, 5000); },
@@ -211,6 +243,7 @@ const editor = initEditor({
 });
 
 if (P.shape === 'sketch' && !P.sketch) P.sketch = fromAnalytic();
-syncUI(); rebuild(); fit(); if (P.shape === 'sketch') { editor.fitView(); editor.refresh(); }
+if (!P.bed || !P.bed.w) P.bed = { ...DEF.bed };
+syncUI(); setBed(); rebuild(); fit(); if (P.shape === 'sketch') { editor.fitView(); editor.refresh(); }
 const sro = new ResizeObserver(() => drawSec()); sro.observe($('s1'));
 window.__vase = { P: () => P, set: o => { Object.assign(P, o); syncUI(); rebuild(); return cur; }, build: () => makeModel(P).build(), stl: m => stlBytes(m), plen };

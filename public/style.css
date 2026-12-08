@@ -86,3 +86,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;paddi
 .sg label[hidden]{display:none}
 .sg input,.sg select{font:16px "Instrument Sans",sans-serif;min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
 .sg input:focus-visible,.sg select:focus-visible{outline:2px solid var(--fil);outline-offset:1px}
+.bedc{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0}
+.bedc[hidden]{display:none}
+.bedc label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--mute)}
+.bedc input{font:16px "Instrument Sans",sans-serif;min-height:40px;padding:0 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}

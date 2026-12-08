@@ -24,7 +24,7 @@ export function initEditor(api) {
   const toW = (x, y) => [(x - W / 2) / sc, (H / 2 - y) / sc];
   function fitView() {
     let m = 20; for (const k of sk().keys) for (const p of k.pts) m = Math.max(m, Math.abs(p[0]), Math.abs(p[1]));
-    view = Math.min(95, Math.ceil(m * 1.25 / 10) * 10);
+    view = Math.min(Math.max(api.bed().w, api.bed().d) / 2 + 5, Math.ceil(m * 1.25 / 10) * 10);
   }
 
   function draw() {
@@ -34,12 +34,12 @@ export function initEditor(api) {
     const ink = getComputedStyle(cv).color, line = getComputedStyle($('probe')).color, mute = getComputedStyle($('probe2')).color, fil = api.P().color;
     x.clearRect(0, 0, W, H);
     x.lineWidth = 1;
-    for (let g = -90; g <= 90; g += 10) {
+    for (let g = -Math.ceil(view / 10) * 10; g <= view; g += 10) {
       x.strokeStyle = g === 0 ? mute : line; x.globalAlpha = g === 0 ? 0.6 : 1;
       const [a] = toS([g, 0]), [, b] = toS([0, g]);
       x.beginPath(); x.moveTo(a, 0); x.lineTo(a, H); x.moveTo(0, b); x.lineTo(W, b); x.stroke();
     }
-    x.globalAlpha = 1; x.setLineDash([6, 4]); x.strokeStyle = mute; const [bx, by] = toS([-90, 90]); x.strokeRect(bx, by, 180 * sc, 180 * sc); x.setLineDash([]);
+    x.globalAlpha = 1; x.setLineDash([6, 4]); x.strokeStyle = mute; const B = api.bed(), [bx, by] = toS([-B.w / 2, B.d / 2]); x.strokeRect(bx, by, B.w * sc, B.d * sc); x.setLineDash([]);
     const path = L => { x.beginPath(); L.forEach((p, i) => { const q = toS(p); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }); x.closePath(); };
     const ks = keysSorted(), K = key(), m = api.model();
     if (vis.others) { x.strokeStyle = mute; x.lineWidth = 1.2; x.globalAlpha = 0.7; for (const k of ks) if (k !== K) { path(ctrlCurve(k.pts, sk().smooth)); x.stroke(); } x.globalAlpha = 1; }
@@ -60,7 +60,7 @@ export function initEditor(api) {
     }
     if (stroke) { x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); stroke.forEach((p, i) => { const q = toS(p); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }); x.stroke(); }
     x.fillStyle = ink; x.font = '13px "Instrument Sans",sans-serif';
-    x.fillText(`Section at ${Math.round(K.h * 100)}% height · grid 10 mm · dashed square = 180 mm plate`, 10, H - 10);
+    x.fillText(`Section at ${Math.round(K.h * 100)}% height · grid 10 mm · dashed = ${api.bed().w} × ${api.bed().d} mm plate`, 10, H - 10);
   }
 
   function renderKeys() {

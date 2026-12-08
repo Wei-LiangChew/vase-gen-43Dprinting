@@ -1,7 +1,7 @@
 # vase-gen: vase-mode (spiral vase) model generator
 
 Static web app that generates STL models for 3D printing in vase mode, with **1, 2 or 4 walls**.
-Targets the Bambu A1 mini (180 mm cube), with PLA defaults.
+Pick your printer (Bambu Lab, Prusa, Creality presets or a custom W × D × H build volume); PLA defaults.
 
 - **Run locally:** `node serve.mjs` (Node 18+, no dependencies), then open http://127.0.0.1:8772.
   Options: `--host 0.0.0.0 --port 8080 --dir public`. Any static file server pointed at `public/` works too.
