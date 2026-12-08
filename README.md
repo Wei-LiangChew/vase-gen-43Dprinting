@@ -51,3 +51,7 @@ Targets the Bambu A1 mini (180 mm cube), with PLA defaults.
   triangulated on copies nudged by about 1e-6 mm, oriented once per cap, and checked for n−2 triangles.
 - Checks: overhang (outward lean between rows), inner-offset fold-over ("flips") at tight convex curves, self-crossing
   drawn outlines, plate fit, rough filament/time (21 mm³/s, ≤200 mm/s, ≥4 s/layer).
+
+## License
+MIT, see [`LICENSE`](LICENSE). Bundles [three.js](https://threejs.org) r128 (`public/vendor/three.min.js`),
+© 2010-2021 Three.js Authors, also MIT; its licence header is kept in the file.
