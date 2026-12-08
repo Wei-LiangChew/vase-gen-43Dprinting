@@ -53,6 +53,16 @@ Pick your printer (Bambu Lab, Prusa, Creality presets or a custom W × D × H bu
   the mesh treat it like any drawn section; *Convert to points* keeps the shape (Douglas-Peucker, 0.05 mm). Features
   smaller than about 1 mm are softened by the 360-point resample. Not yet: constraints that update together
   (parallel, tangent, equal).
+- **Board editing:** the Line tool snaps to 0.5 mm / 15° (Shift: free); the Arc tool draws an arc tangent to the
+  current heading (`tangentArc`). Dragging a CAD vertex rewrites only the two rows meeting there: the next row is
+  re-aimed at its old end point and the row after it gets a compensating turn, so every other point stays put.
+  Polar points and the pattern/mirror work about the section centre (`cx`, `cy`). Dragging inside a section moves
+  it (`moveCad` for CAD); the dashed box's corners scale and its round handle rotates about the centre
+  (`transformCad`; free by default, Shift snaps to ×0.05 / 15°).
+- **Linked stamps:** a stamped section keeps its parameters in `key.stamp`; stamp edits, moves, resizes and rotations
+  regenerate it from them, and hand-editing its points drops the link. *Convert to CAD* (`stampToCad`) turns a
+  regular polygon or star into Polar points plus a circular pattern.
+- **Sidebar:** every slider has a number box for typed values (shown in the slider's unit, clamped to its range).
 - **Moving slit:** slit position u0(z) = base angle + twist·t + wander·sin(2π·cycles·t), as a fraction of the outline.
   Both slit faces use the normal at u0, so they stay parallel and 0.02 mm apart even on a tight corner (otherwise
   they crossed and earcut dropped a triangle). A moving slit drags each row's vertices along the outline, so rows are
