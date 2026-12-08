@@ -102,3 +102,7 @@ pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;paddi
 .chk input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--fil)}
 #cadBox[hidden],#ptsTools[hidden],#ptsHelp[hidden]{display:none}
 #cadInfo.bad{color:var(--warn)}
+.row .num{display:flex;align-items:center;gap:4px;font-size:14px;color:var(--mute)}
+.row .num input{width:5.2em;min-height:32px;padding:0 6px;font:15px "Instrument Sans",sans-serif;font-variant-numeric:tabular-nums;text-align:right;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.row .num input:focus-visible{outline:2px solid var(--fil);outline-offset:1px}
+.row .num span{min-width:1.7em}

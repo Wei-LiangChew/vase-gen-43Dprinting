@@ -25,6 +25,7 @@ const BEDS = [
   ['mk4', 'Prusa MK4 / MK4S', 250, 210, 220], ['mini', 'Prusa MINI', 180, 180, 180], ['ender3', 'Creality Ender-3 V2', 220, 220, 250], ['custom', 'Custom size', 0, 0, 0]];
 const COLORS = ['#ff4a1c', '#2f7de1', '#1f9e6e', '#e3b505', '#d94f9b', '#e9e9ec', '#3a3a3f'];
 const pct = v => Math.round(v * 100) + '%', mm = d => v => v.toFixed(d) + ' mm';
+const unitOf = c => (c.f === pct ? ['%', 100] : c.f ? [String(c.f(1)).replace(/^[±\d.\s-]+/, '').trim(), 1] : ['', 1]);
 const notSk = p => p.shape !== 'sketch';
 const CTL = [
   { g: 'Printer' }, { bed: true },
@@ -77,7 +78,16 @@ CTL.forEach((c, ci) => {
   else if (c.note) { d.className = 'note'; d.textContent = c.note; d.id = 'w_note' + ci; c.id = 'note' + ci; c.isNote = true; }
   else if (c.seg) { d.className = 'seg'; d.id = 'w_' + c.id; d.innerHTML = c.seg.map(([v, n]) => `<button type="button" data-v="${v}">${n}</button>`).join(''); d.onclick = e => { const b = e.target.closest('button'); if (!b) return; const v = b.dataset.v; if (c.id === 'shape' && v === 'sketch' && !P.sketch) P.sketch = fromAnalytic(); P[c.id] = isNaN(+v) ? v : +v; if (c.id === 'shape') editor.resetSel(); changed(); if (c.id === 'shape' && v === 'sketch') { editor.fitView(); } }; }
   else if (c.sw) { d.className = 'sw'; d.id = 'w_' + c.id; d.innerHTML = c.sw.map(v => `<button type="button" data-v="${v}" style="background:${v}" aria-label="Colour ${v}"></button>`).join(''); d.onclick = e => { const b = e.target.closest('button'); if (!b) return; P.color = b.dataset.v; colour(); }; }
-  else { d.className = 'row'; d.id = 'w_' + c.id; d.innerHTML = `<label for="${c.id}">${c.l}</label><output id="o_${c.id}"></output><input type="range" id="${c.id}" min="${c.min}" max="${c.max}" step="${c.step}">`; d.querySelector('input').oninput = e => { P[c.id] = +e.target.value; changed(); }; }
+  else {
+    // Slider plus a typed box for exact values (shown in the slider's display unit, e.g. % for fractions).
+    const [u, k] = unitOf(c); c.k = k; c.dp = Math.max(0, -Math.floor(Math.log10(c.step * k) + 1e-9));
+    d.className = 'row'; d.id = 'w_' + c.id;
+    d.innerHTML = `<label for="${c.id}">${c.l}</label><span class="num"><input type="number" id="n_${c.id}" step="any" aria-label="${c.l}${u ? ', ' + u : ''}"><span>${u}</span></span><input type="range" id="${c.id}" min="${c.min}" max="${c.max}" step="${c.step}" aria-label="${c.l}">`;
+    d.querySelector('input[type=range]').oninput = e => { P[c.id] = +e.target.value; changed(); };
+    const box = d.querySelector('input[type=number]');
+    box.onchange = () => { const r = $(c.id), v = +box.value / k; if (box.value === '' || !Number.isFinite(v)) { syncUI(); return; } P[c.id] = Math.min(+r.max, Math.max(+r.min, v)); changed(); };
+    box.onkeydown = e => { if (e.key === 'Enter') box.blur(); };
+  }
   ctl.appendChild(d);
 });
 // When switching to Draw: start from the current analytic shape (two identical sections, bottom and top).
@@ -93,7 +103,7 @@ function syncUI() {
     if (c.show) w.style.display = c.show(P) ? '' : 'none';
     if (c.isNote) continue;
     if (c.seg || c.sw) w.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v == String(P[c.id])));
-    else { $(c.id).value = P[c.id]; $('o_' + c.id).textContent = c.f ? c.f(P[c.id]) : P[c.id]; }
+    else { $(c.id).value = P[c.id]; const n = $('n_' + c.id); if (document.activeElement !== n) n.value = +(P[c.id] * c.k).toFixed(c.dp + 1); }
   }
   document.documentElement.style.setProperty('--fil', P.color);
   $('bedSel').value = P.bed.id; $('bedC').hidden = P.bed.id !== 'custom';
@@ -276,4 +286,4 @@ if (P.shape === 'sketch' && !P.sketch) P.sketch = fromAnalytic();
 if (!P.bed || !P.bed.w) P.bed = { ...DEF.bed };
 syncUI(); setBed(); rebuild(); fit(); if (P.shape === 'sketch') { editor.fitView(); editor.refresh(); }
 const sro = new ResizeObserver(() => drawSec()); sro.observe($('s1'));
-window.__vase = { P: () => P, set: o => { Object.assign(P, o); syncUI(); rebuild(); return cur; }, build: () => makeModel(P).build(), stl: m => stlBytes(m), plen };
+window.__vase = { P: () => P, ed: () => editor, set: o => { Object.assign(P, o); syncUI(); rebuild(); return cur; }, build: () => makeModel(P).build(), stl: m => stlBytes(m), plen };

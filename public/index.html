@@ -35,7 +35,7 @@
    <div class="acts"><button class="btn" id="kAdd">Add section at layer height</button><button class="btn" id="kDel">Delete section</button></div>
    <div class="seg" id="ktype" aria-label="How this section is defined"><button type="button" data-v="pts">Points</button><button type="button" data-v="cad">CAD (dimensions)</button></div>
    <div id="ptsTools">
-   <div class="seg" id="tool"><button type="button" data-v="edit">Edit points</button><button type="button" data-v="pen">Freehand</button></div>
+   <div class="seg" id="tool"><button type="button" data-v="edit">Edit points</button><button type="button" data-v="move">Move section</button><button type="button" data-v="pen">Freehand</button></div>
    <div class="acts" style="align-items:center"><button class="btn" id="pDel">Delete point</button><button class="btn" id="pCorner">Make sharp corner</button><span id="skmsg" class="cap" role="status"></span></div>
    <div class="acts"><button class="btn" id="vOthers">Other sections</button><button class="btn" id="vBlend">Blend at layer height</button></div>
    <fieldset class="stamp" id="stamp"><legend>Shape stamp</legend>
@@ -47,18 +47,25 @@
      <label id="stIw" hidden>Inner radius, %<input type="number" id="stI" value="55" min="10" max="95" step="1"></label>
      <label>Stretch (width ÷ depth)<input type="number" id="stS" value="1" min="0.2" max="5" step="0.05"></label>
      <label>Rotation, °<input type="number" id="stA" value="0" min="-360" max="360" step="5"></label>
+     <label>Centre X, mm<input type="number" id="stX" value="0" step="0.5"></label>
+     <label>Centre Y, mm<input type="number" id="stY" value="0" step="0.5"></label>
     </div>
-    <div class="acts"><button class="btn main" id="stGo">Replace this section</button><button class="btn" id="stFill">Match current size</button></div>
+    <div class="acts"><button class="btn main" id="stGo">Replace this section</button><button class="btn" id="stCad">Replace as CAD</button><button class="btn" id="stFill">Match current size</button></div>
     <p class="cap">Hover or edit to preview (dashed). For 2 or 4 walls keep corner rounding at about 1.5 mm or more, or the inner wall folds at the corner.</p>
    </fieldset>
    <div class="acts"><select id="symN" aria-label="Symmetry fold count"></select><button class="btn" id="sym">Make symmetric</button></div>
    <div class="acts"><button class="btn" id="smooth">Smooth curve</button><button class="btn" id="circ">Reset to circle</button></div>
    </div>
    <div id="cadBox" hidden>
+    <div class="seg" id="cadTool" aria-label="Board tool"><button type="button" data-v="select">Select (S)</button><button type="button" data-v="line">Line (L)</button><button type="button" data-v="arc">Arc (A)</button></div>
+    <p class="cap" id="cadHint" role="status"></p>
+    <div class="acts"><button class="btn" id="cadClear">Start over: draw a new path</button></div>
     <div class="sg cadh">
      <label>Start X, mm<input type="number" data-h="x0" step="0.5"></label>
      <label>Start Y, mm<input type="number" data-h="y0" step="0.5"></label>
      <label>Start heading, °<input type="number" data-h="h0" step="5"></label>
+     <label>Centre X, mm<input type="number" data-h="cx" step="0.5"></label>
+     <label>Centre Y, mm<input type="number" data-h="cy" step="0.5"></label>
      <label>Corner fillet, mm<input type="number" data-h="fillet" min="0" step="0.5"></label>
      <label>Circular pattern, copies<input type="number" data-h="n" min="1" max="72" step="1"></label>
      <label class="chk"><span><input type="checkbox" data-h="mirror.on"> Mirror, axis °</span><input type="number" data-h="mirror.axis" step="1"></label>
@@ -67,10 +74,10 @@
     <div class="acts" id="cadAdd"><button class="btn" data-t="line">+ Line</button><button class="btn" data-t="arc">+ Arc</button><button class="btn" data-t="to">+ To point</button><button class="btn" data-t="polar">+ Polar point</button><button class="btn" data-t="rep">+ Repeat</button></div>
     <p class="cap" id="cadInfo" role="status"></p>
     <div class="acts"><select id="cadTpl" aria-label="CAD template"></select><button class="btn" id="cadTplGo">Use template</button><button class="btn" id="cadPts">Convert to points</button></div>
-    <p class="cap">The path starts at the start point and heading. Line: go a length after turning (+ = left). Arc: curve with a radius through a sweep (+ = left). To point / Polar point: go straight to x, y or radius, angle. Repeat: run the last few rows again. The path closes itself, then corners get the fillet, the mirror adds a reflected copy and the pattern copies it around the centre. Click a label on the board to jump to its row.</p>
+    <p class="cap">Draw with Line and Arc on the board, or type rows here. Line: go a length after turning (+ = left). Arc: curve with a radius through a sweep (+ = left). To point: go straight to x, y. Polar point: radius and angle measured from the centre. Repeat: run the last few rows again. The path closes itself; corners get the fillet; the mirror (axis through the centre) adds a reflected copy and the pattern copies it round the centre. In Select, drag inside the shape to move it all.</p>
    </div>
    <div class="acts"><button class="btn" id="fitv">Fit board</button><button class="btn" id="undo">Undo</button><button class="btn" id="redo">Redo</button></div>
-   <p class="cap" id="ptsHelp">Drag a point to move it; click the curve to add one. Drag across empty space to box-select (Shift adds), then drag any selected point to move the group, or press Delete. Double-click deletes one point; C (or the button) toggles sharp corners, drawn as squares; arrow keys nudge 0.5 mm (Shift: 5 mm); Esc clears, Ctrl+A selects all. Freehand: draw one closed loop around the centre. The dashed curve is the blend at the layer-view height. Profile widths and twist still apply on top.</p>
+   <p class="cap" id="ptsHelp">Drag a point to move it; click the curve to add one. Drag across empty space to box-select (Shift adds), then drag any selected point to move the group, or press Delete. Double-click deletes one point; C (or the button) toggles sharp corners, drawn as squares; arrow keys nudge 0.5 mm (Shift: 5 mm); Esc clears, Ctrl+A selects all. Move section: drag anywhere to shift the whole section (snaps to 0.5 mm; Shift for free). Freehand: draw one closed loop around the centre. The dashed curve is the blend at the layer-view height. Profile widths and twist still apply on top.</p>
   </div>
  </section>
  <div class="two">

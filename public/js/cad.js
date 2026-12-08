@@ -35,30 +35,42 @@ function expand(segs) {
 
 // Walk the segments: a list of primitives { a, b } lines and { a, b, c, r, a0, a1 } arcs.
 function walk(cad) {
+  const C = [num(cad.cx), num(cad.cy)];
   let p = [num(cad.x0), num(cad.y0)], h = num(cad.h0) * D;
   const { segs, err } = expand(cad.segs || []), prims = [];
   for (const s of segs) {
     if (s.t === 'line') {
-      h += num(s.turn) * D; const L = num(s.len); if (Math.abs(L) < 1e-9) continue;
-      const q = [p[0] + L * Math.cos(h), p[1] + L * Math.sin(h)]; prims.push({ a: p, b: q, src: s.src, copy: s.copy }); p = q;
+      const hin = h; h += num(s.turn) * D; const L = num(s.len); if (Math.abs(L) < 1e-9) continue;
+      const q = [p[0] + L * Math.cos(h), p[1] + L * Math.sin(h)]; prims.push({ a: p, b: q, src: s.src, copy: s.copy, hin, hout: h }); p = q;
     } else if (s.t === 'arc') {
-      h += num(s.turn) * D; const r = Math.abs(num(s.r)), sw = num(s.sweep) * D; if (r < 1e-9 || Math.abs(sw) < 1e-9) continue;
+      const hin = h; h += num(s.turn) * D; const r = Math.abs(num(s.r)), sw = num(s.sweep) * D; if (r < 1e-9 || Math.abs(sw) < 1e-9) continue;
       const side = sw > 0 ? 1 : -1, c = [p[0] - side * r * Math.sin(h), p[1] + side * r * Math.cos(h)];
       const a0 = Math.atan2(p[1] - c[1], p[0] - c[0]), a1 = a0 + sw, q = [c[0] + r * Math.cos(a1), c[1] + r * Math.sin(a1)];
-      prims.push({ a: p, b: q, c, r, a0, a1, src: s.src, copy: s.copy }); h += sw; p = q;
+      h += sw; prims.push({ a: p, b: q, c, r, a0, a1, src: s.src, copy: s.copy, hin, hout: h }); p = q;
     } else if (s.t === 'to' || s.t === 'polar') {
-      const q = s.t === 'to' ? [num(s.x), num(s.y)] : [num(s.r) * Math.cos(num(s.a) * D), num(s.r) * Math.sin(num(s.a) * D)];
+      const q = s.t === 'to' ? [num(s.x), num(s.y)] : [C[0] + num(s.r) * Math.cos(num(s.a) * D), C[1] + num(s.r) * Math.sin(num(s.a) * D)];
       if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 1e-9) continue;
-      h = Math.atan2(q[1] - p[1], q[0] - p[0]); prims.push({ a: p, b: q, src: s.src, copy: s.copy }); p = q;
+      const hin = h; h = Math.atan2(q[1] - p[1], q[0] - p[0]); prims.push({ a: p, b: q, src: s.src, copy: s.copy, hin, hout: h }); p = q;
     }
   }
-  return { prims, err, start: [num(cad.x0), num(cad.y0)], end: p };
+  return { prims, err, start: [num(cad.x0), num(cad.y0)], end: p, h };
+}
+// Where the path currently ends, and its heading (radians): new segments continue from here.
+export function cadEnd(cad) { const W = walk(cad); return { p: W.end, h: W.h, prims: W.prims }; }
+// Arc leaving p along heading h (radians) and ending at q: { r, sweep (deg, + = left) }, or null if q is dead ahead/behind.
+export function tangentArc(p, h, q) {
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1e-6) return null;
+  let f = Math.atan2(q[1] - p[1], q[0] - p[0]) - h; f = Math.atan2(Math.sin(f), Math.cos(f));
+  if (Math.abs(f) < 0.5 * D || Math.abs(f) > 179.5 * D) return null;
+  return { r: L / (2 * Math.abs(Math.sin(f))), sweep: 2 * f / D };
 }
 
-const rot = (p, f) => [p[0] * Math.cos(f) - p[1] * Math.sin(f), p[0] * Math.sin(f) + p[1] * Math.cos(f)];
+// Pattern and mirror work about the section centre C (cad.cx, cad.cy); Polar points are measured from it too.
+let C = [0, 0];
+const rot = (p, f) => { const x = p[0] - C[0], y = p[1] - C[1]; return [C[0] + x * Math.cos(f) - y * Math.sin(f), C[1] + x * Math.sin(f) + y * Math.cos(f)]; };
 const rotPrim = (q, f) => (q.c ? { ...q, a: rot(q.a, f), b: rot(q.b, f), c: rot(q.c, f), a0: q.a0 + f, a1: q.a1 + f } : { ...q, a: rot(q.a, f), b: rot(q.b, f) });
 // Mirror across the line through the origin at angle al, and reverse direction (so the outline stays continuous).
-const mir = (p, al) => [Math.cos(2 * al) * p[0] + Math.sin(2 * al) * p[1], Math.sin(2 * al) * p[0] - Math.cos(2 * al) * p[1]];
+const mir = (p, al) => { const x = p[0] - C[0], y = p[1] - C[1]; return [C[0] + Math.cos(2 * al) * x + Math.sin(2 * al) * y, C[1] + Math.sin(2 * al) * x - Math.cos(2 * al) * y]; };
 const mirRevPrim = (q, al) => (q.c ? { ...q, a: mir(q.b, al), b: mir(q.a, al), c: mir(q.c, al), a0: 2 * al - q.a1, a1: 2 * al - q.a0 } : { ...q, a: mir(q.b, al), b: mir(q.a, al) });
 const gap = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
 function joinInto(list, q, tag) { const last = list[list.length - 1]; if (last && gap(last.b, q.a) > 1e-6) list.push({ a: last.b, b: q.a, join: tag }); list.push(q); }
@@ -100,6 +112,7 @@ function emit(prims) {
 }
 
 export function compileCad(cad) {
+  C = [num(cad.cx), num(cad.cy)];
   const W = walk(cad), err = [...W.err];
   let body = W.prims.map(q => ({ ...q }));
   if (!body.length) return { pts: [], unit: [], labels: [], err: ['Add some segments.'], closeGap: 0, perim: 0 };
@@ -122,7 +135,7 @@ export function compileCad(cad) {
     if (q.copy) continue;
     const mid = q.c ? [q.c[0] + q.r * Math.cos((q.a0 + q.a1) / 2), q.c[1] + q.r * Math.sin((q.a0 + q.a1) / 2)] : [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2];
     const s = cad.segs[q.src], txt = s.t === 'line' ? `${+num(s.len).toFixed(2)}` : s.t === 'arc' ? `R${+num(s.r).toFixed(2)}` : '';
-    labels.push({ row: q.src, pos: mid, text: `${q.src + 1}${txt ? ' · ' + txt : ''}` });
+    if (txt) labels.push({ row: q.src, pos: mid, text: txt });
   }
   let perim = 0; for (let i = 0; i < pts.length; i++) perim += gap(pts[i], pts[(i + 1) % pts.length]);
   return { pts, unit: W.prims, labels, err, closeGap: N === 1 && !(cad.mirror && cad.mirror.on) ? closeGap : 0, perim };
@@ -134,3 +147,26 @@ export const CAD_TEMPLATES = {
   notch: { name: 'Notched square: notch repeated along an edge, ×4', cad: { x0: -30, y0: -30, h0: 0, fillet: 1, mirror: { on: false, axis: 0 }, n: 4, segs: [{ t: 'line', len: 10, turn: 0 }, { t: 'line', len: 3, turn: 90 }, { t: 'line', len: 4, turn: -90 }, { t: 'line', len: 3, turn: -90 }, { t: 'line', len: 4, turn: 90 }, { t: 'rep', k: 4, n: 5 }, { t: 'line', len: 10, turn: 0 }] } },
   dshape: { name: 'D-shape: flat side + arc', cad: { x0: -15, y0: -30, h0: 90, fillet: 3, mirror: { on: false, axis: 0 }, n: 1, segs: [{ t: 'line', len: 60, turn: 0 }, { t: 'line', len: 20, turn: -90 }, { t: 'arc', r: 30, sweep: -180, turn: 0 }, { t: 'line', len: 20, turn: 0 }] } },
 };
+
+// Move a whole CAD section: start point, centre and absolute (To point) rows shift; everything else is relative.
+export function moveCad(cad, dx, dy) {
+  const r = v => Math.round(v * 1000) / 1000;
+  cad.x0 = r(num(cad.x0) + dx); cad.y0 = r(num(cad.y0) + dy); cad.cx = r(num(cad.cx) + dx); cad.cy = r(num(cad.cy) + dy);
+  for (const s of cad.segs || []) if (s.t === 'to') { s.x = r(num(s.x) + dx); s.y = r(num(s.y) + dy); }
+}
+// A shape stamp as a CAD section, so its numbers stay editable. Null for an ellipse (no exact arcs for it).
+export function stampToCad({ kind, n, R, round, inner, stretch, rot, cx = 0, cy = 0 }) {
+  const a0 = rot * D, r = v => Math.round(v * 1000) / 1000, P = a => [r(cx + R * Math.cos(a)), r(cy + R * Math.sin(a))];
+  const base = { cx, cy, mirror: { on: false, axis: 0 } };
+  if (kind === 'circle') { if (stretch !== 1) return null; const [x0, y0] = P(a0); return { ...base, x0, y0, h0: r(rot + 90), fillet: 0, n: 1, segs: [{ t: 'arc', r: R, sweep: 360, turn: 0 }] }; }
+  if (stretch !== 1) {
+    // Stretched polygon / star: one To point per corner.
+    const m = kind === 'star' ? 2 * n : n, V = [];
+    for (let k = 0; k < m; k++) { const a = a0 + 2 * Math.PI * k / m, rr = kind === 'star' && k % 2 ? R * inner : R; V.push([r(cx + rr * Math.cos(a) * stretch), r(cy + rr * Math.sin(a))]); }
+    return { ...base, x0: V[0][0], y0: V[0][1], h0: 0, fillet: round, n: 1, segs: [...V.slice(1), V[0]].map(([x, y]) => ({ t: 'to', x, y })) };
+  }
+  // Regular polygon / star: one tooth as Polar points, copied round the centre by the circular pattern.
+  const [x0, y0] = P(a0), st = 360 / n;
+  const segs = kind === 'star' ? [{ t: 'polar', r: r(R * inner), a: r(rot + st / 2) }, { t: 'polar', r: R, a: r(rot + st) }] : [{ t: 'polar', r: R, a: r(rot + st) }];
+  return { ...base, x0, y0, h0: 0, fillet: round, n, segs };
+}

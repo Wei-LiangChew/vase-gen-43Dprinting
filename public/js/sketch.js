@@ -178,7 +178,8 @@ export function roundPoly(V, rc, arcPts = 4) {
 }
 
 // Shape stamp for the drawing board: circle, regular polygon or star, optionally stretched and rotated.
-export function stamp({ kind, n, R, round, inner, stretch, rot }) {
+export function stamp(o) { const { cx = 0, cy = 0 } = o, P = stamp0(o); return cx || cy ? P.map(p => (p[2] ? [Math.round((p[0] + cx) * 100) / 100, Math.round((p[1] + cy) * 100) / 100, 1] : [Math.round((p[0] + cx) * 100) / 100, Math.round((p[1] + cy) * 100) / 100])) : P; }
+function stamp0({ kind, n, R, round, inner, stretch, rot }) {
   const a0 = rot * Math.PI / 180;
   let pts;
   if (kind === 'circle') pts = Array.from({ length: 16 }, (_, i) => { const a = a0 + 2 * Math.PI * i / 16; return [R * Math.cos(a), R * Math.sin(a)]; });
