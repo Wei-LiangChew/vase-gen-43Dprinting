@@ -275,15 +275,15 @@ export function initEditor(api) {
   }
   function startGizmo(kind, w, sx, sy) { const K = key(); gz = { kind, pivot: gizmo().pivot, w0: w, orig: JSON.stringify({ pts: K.pts, cad: K.cad, stamp: K.stamp }), moved: false, at: [sx, sy] }; }
   function moveGizmo(e, sx, sy) {
-    const K = key(), w = toW(sx, sy), o = JSON.parse(gz.orig), pv = gz.pivot, free = e.shiftKey;
+    const K = key(), w = toW(sx, sy), o = JSON.parse(gz.orig), pv = gz.pivot, free = !e.shiftKey; // free by default; Shift snaps
     if (!gz.moved) { snap(); gz.moved = true; }
     let k = 1, da = 0;
     if (gz.kind === 'rot') {
       da = Math.atan2(w[1] - pv[1], w[0] - pv[0]) - Math.atan2(gz.w0[1] - pv[1], gz.w0[0] - pv[0]); da = nrm(da);
-      if (!free) da = Math.round(da / (15 * RAD)) * 15 * RAD; gz.txt = `${da >= 0 ? '+' : ''}${Math.round(da / RAD * 10) / 10}°`;
+      da = free ? Math.round(da / RAD * 10) / 10 * RAD : Math.round(da / (15 * RAD)) * 15 * RAD; gz.txt = `${da >= 0 ? '+' : ''}${Math.round(da / RAD * 10) / 10}°`;
     } else {
       const d0 = Math.hypot(gz.w0[0] - pv[0], gz.w0[1] - pv[1]) || 1; k = Math.max(0.05, Math.hypot(w[0] - pv[0], w[1] - pv[1]) / d0);
-      if (!free) k = Math.max(0.05, Math.round(k * 20) / 20); gz.txt = `×${+k.toFixed(3)}`;
+      k = free ? Math.round(k * 1000) / 1000 : Math.max(0.05, Math.round(k * 20) / 20); gz.txt = `×${+k.toFixed(3)}`;
     }
     gz.at = [sx, sy];
     K.pts = o.pts; if (o.cad) K.cad = o.cad; if (o.stamp) K.stamp = o.stamp;
